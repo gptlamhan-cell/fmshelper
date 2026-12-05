@@ -5,6 +5,7 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
     try {
       if (msg.cmd === 'sync') reply(await syncRules());
       else if (msg.cmd === 'rate') reply(await vcbRate());
+      else if (msg.cmd === 'cost') reply(await postCost(msg.data));
       else reply({ ok: false, error: 'Lệnh lạ' });
     } catch (e) { reply({ ok: false, error: String(e.message || e) }); }
   })();
@@ -28,4 +29,14 @@ async function vcbRate() {
   const t = xml.match(/<DateTime>([^<]+)<\/DateTime>/);
   if (!m) return { ok: false, error: 'Không đọc được tỷ giá VCB, hãy nhập tay' };
   return { ok: true, rate: Number(m[1].replace(/,/g, '')), time: t ? t[1] : '' };
+}
+
+// Gửi dữ liệu lô gom sang Apps Script để tạo sheet COST trong file của luồng
+async function postCost(data) {
+  const { url, token } = await chrome.storage.local.get(['url', 'token']);
+  if (!url || !token) return { ok: false, error: 'Chưa cài URL / mã bí mật' };
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ ...data, token, action: 'cost' }), redirect: 'follow' });
+  const t = await res.text();
+  try { return JSON.parse(t); } catch (_) { return { ok: false, error: 'Apps Script trả về lỗi – đã triển khai bản mới chưa? ' + t.slice(0, 120) }; }
 }

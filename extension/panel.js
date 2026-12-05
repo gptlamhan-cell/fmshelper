@@ -3,7 +3,7 @@
 // ============================================================
 (function () {
   if (window.top !== window) return;
-  const E = self.FmsEngine;
+  const E = self.FmsEngine, K = self.FmsConsol;
   let rules = null, result = null, saved = new Set();
 
   const host = document.createElement('div');
@@ -14,7 +14,7 @@
 <style>
 *{box-sizing:border-box;font:13px system-ui,Segoe UI,Arial}
 #fab{background:#e8701a;color:#fff;border:0;border-radius:24px;padding:10px 16px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px #0004}
-#box{display:none;width:560px;max-height:82vh;overflow:auto;background:#fffaf0;border:2px solid #e8701a;border-radius:10px;box-shadow:0 4px 18px #0005;margin-bottom:8px}
+#box{display:none;width:640px;max-height:82vh;overflow:auto;background:#fffaf0;border:2px solid #e8701a;border-radius:10px;box-shadow:0 4px 18px #0005;margin-bottom:8px}
 .hd{background:#bf1f1f;color:#fff;padding:8px 12px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
 .hd button{background:transparent;border:0;color:#fff;cursor:pointer;font-size:15px}
 .bd{padding:10px 12px}
@@ -31,10 +31,33 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
 #msg{margin-top:8px;padding:6px 8px;border-radius:6px;background:#fff7d1;white-space:pre-wrap;display:none}
 .tot{margin-top:6px;font-weight:700;color:#bf1f1f}
 .small{font-size:11px;color:#7a3a00}
+.tabs{display:flex;background:#fde3c4}.tabs button{flex:1;border:0;background:transparent;padding:7px;font-weight:700;color:#7a3a00;cursor:pointer}
+.tabs button.on{background:#fffaf0;border-bottom:3px solid #e8701a}
+h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
+.net{margin-top:8px;padding:8px;background:#ffd94d;color:#bf1f1f;font-weight:700;border-radius:6px}
+.need{margin-top:6px;padding:6px 8px;background:#ffe1e1;border-radius:6px;font-size:12px}
+#ask{display:none;margin-top:8px;padding:8px;background:#fff0d6;border:2px solid #e8701a;border-radius:6px}
 </style>
 <div id="box">
   <div class="hd"><span>🟠 SUN-REIGN – Nhập giá FMS</span><span><button id="sync" title="Đồng bộ luật giá">↻</button><button id="x">✕</button></span></div>
-  <div class="bd">
+  <div class="tabs"><button id="tabS" class="on">💰 Lô thường</button><button id="tabK">📦 Lô gom hàng</button></div>
+  <div class="bd" id="kbox" style="display:none">
+    <div class="grid">
+      <div><label>Luồng</label><select id="k_route"></select></div>
+      <div><label>Cảng đi (POL)</label><select id="k_pol"></select></div>
+      <div><label>Job</label><input id="k_job" placeholder="tự đọc từ FMS"></div>
+      <div><label>Số 20'DC</label><input id="k_c20" type="number" value="0" min="0"></div>
+      <div><label>Số 40'HQ</label><input id="k_c40" type="number" value="1" min="0"></div>
+      <div><label>FSC %</label><input id="k_fsc" type="number" step="0.1" min="0"></div>
+      <div><label>Tỷ giá bán VCB</label><input id="k_rate" type="number"></div>
+    </div>
+    <button class="btn" id="k_read">📥 Đọc HBL từ FMS</button>
+    <button class="btn" id="k_getRate">Lấy tỷ giá VCB</button>
+    <button class="btn" id="k_calc">Tính (B) − (C)</button>
+    <div id="k_hbl"></div>
+    <div id="k_out"></div>
+  </div>
+  <div class="bd" id="sbox">
     <div class="grid">
       <div><label>Luồng / khách</label><select id="route"></select></div>
       <div><label>Shipper (nếu có)</label><select id="shipper"></select></div>
@@ -49,10 +72,9 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     </div>
     <button class="btn" id="getRate">Lấy tỷ giá VCB</button>
     <button class="btn" id="calc">Tính giá</button>
-    <div class="small" id="syncInfo"></div>
     <div id="out"></div>
-    <div id="msg"></div>
   </div>
+  <div class="bd" style="padding-top:0"><div class="small" id="syncInfo"></div><div id="msg"></div><div id="ask"></div></div>
 </div>
 <button id="fab">💰 Nhập giá</button>`;
   const $ = (id) => root.getElementById(id);
@@ -64,7 +86,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     rules = s.rules || null;
     $('syncInfo').textContent = rules ? 'Luật giá đồng bộ lúc ' + new Date(s.syncedAt).toLocaleString('vi-VN') : 'Chưa có luật giá – bấm ↻';
     const st = rules ? E.settings(rules) : {};
-    if (st.FSC !== undefined && st.FSC !== '') $('fsc').value = st.FSC;
+    if (st.FSC !== undefined && st.FSC !== '') { $('fsc').value = st.FSC; $('k_fsc').value = st.FSC; }
+    fillConsolRoutes();
     $('route').innerHTML = rules ? E.listRoutes(rules).map((r) => `<option value="${r.id}">${r.id} – ${r.name}</option>`).join('') : '';
     fillShippers();
   }
@@ -77,7 +100,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     fillScopes();
   }
   function fillScopes() {
-    const scopes = rules ? E.listScopes(rules, $('route').value, $('shipper').value) : [];
+    const scopes = (rules ? E.listScopes(rules, $('route').value, $('shipper').value) : []).filter((x) => !/VÀO OPL/.test(x));
     $('scope').innerHTML = scopes.length ? scopes.map((s) => `<option>${s}</option>`).join('') : '<option value="">(tất cả)</option>';
   }
 
@@ -152,6 +175,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (!m || m.src !== 'srfms-filler') return;
+    if (m.type === 'hbl') return onHbl(m);
+    if (krun) return onConsolMsg(m);
     if (m.type === 'progress') msg(`(${m.i + 1}/${m.n}) ${m.text}`);
     if (m.type === 'saved') { saved.add(runIdx[m.i]); render(); msg(`(${m.i + 1}) ✔ ${m.code} – ${m.sec}s (${m.how})`); if (m.unsure) msg('(' + (m.i + 1) + ') Đã bấm Save ' + m.code + ' – lưới chưa cập nhật, nhớ kiểm tra lại cuối job.'); }
     if (m.type === 'need') { msg(m.text); $('run').textContent = '▶ Tiếp tục'; }
@@ -174,6 +199,163 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     const r = await chrome.runtime.sendMessage({ cmd: 'rate' });
     if (r.ok) { $('rate').value = r.rate; msg('Tỷ giá bán VCB: ' + fmt(r.rate) + (r.time ? ' (cập nhật ' + r.time + ')' : '')); }
     else msg('❌ ' + r.error);
+  };
+
+  // =================== 📦 LÔ GOM HÀNG ===================
+  let kres = null, khbls = [], kmanual = {}, ksheet = null, krun = null;
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const setTab = (k) => {
+    $('kbox').style.display = k ? 'block' : 'none'; $('sbox').style.display = k ? 'none' : 'block';
+    $('tabK').className = k ? 'on' : ''; $('tabS').className = k ? '' : 'on';
+  };
+  function fillConsolRoutes() {
+    const ids = rules ? [...new Set((rules.CONSOL_PHI || []).map((r) => String(r.ma_luong || '').toUpperCase()).filter(Boolean))] : [];
+    $('k_route').innerHTML = ids.map((x) => `<option>${x}</option>`).join('');
+    fillPols();
+  }
+  function fillPols() {
+    const r = $('k_route').value;
+    const pols = rules ? [...new Set((rules.CONSOL_PHI || []).filter((x) => String(x.ma_luong).toUpperCase() === r).map((x) => String(x.pol || '').toUpperCase()).filter(Boolean))] : [];
+    $('k_pol').innerHTML = pols.map((x) => `<option>${x}</option>`).join('');
+  }
+  const shipOpts = () => rules ? E.listShippers(rules, $('k_route').value) : [];
+  const termOf = (sid) => {
+    const k = (rules.KHACH || []).find((x) => String(x.ma_luong).toUpperCase() === $('k_route').value && String(x.shipper || '').toUpperCase() === sid);
+    return k ? (String(k.dieu_kien || '').toUpperCase() || 'FOB') : '';
+  };
+  function renderHbl() {
+    const opts = shipOpts();
+    const rows = khbls.map((h, i) => `<tr class="${h.shipper ? '' : 'need'}">
+      <td>${esc(h.hbl)}</td><td class="small">${esc(h.remark)}</td>
+      <td><select data-h="${i}" style="width:150px"><option value="">— chọn —</option>${opts.map((o) => `<option value="${o.id}" ${o.id === h.shipper ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select></td>
+      <td>${termOf(h.shipper)}</td><td>${h.pkgs}</td><td>${fmt(h.kgs)}</td>
+      <td><input data-c="${i}" value="${h.cbm}" style="width:62px"></td></tr>`).join('');
+    $('k_hbl').innerHTML = khbls.length ? `<h4>A. HBL LIST (${khbls.length} HBL)</h4><table><tr><th>HBL</th><th>Remark</th><th>Shipper</th><th>Term</th><th>Kiện</th><th>KGS</th><th>CBM</th></tr>${rows}</table>` : '';
+    root.querySelectorAll('[data-h]').forEach((el) => el.onchange = () => { khbls[+el.dataset.h].shipper = el.value; kres = null; renderHbl(); renderConsol(); });
+    root.querySelectorAll('[data-c]').forEach((el) => el.onchange = () => { khbls[+el.dataset.c].cbm = E.num(el.value) || 0; kres = null; renderConsol(); });
+  }
+  function onHbl(m) {
+    if (!m.ok) return msg('❌ ' + m.error);
+    $('k_job').value = m.job || $('k_job').value;
+    khbls = m.rows.map((r) => ({ ...r, shipper: K.matchShipper(rules, $('k_route').value, r.remark) }));
+    const miss = khbls.filter((h) => !h.shipper).length;
+    msg(`📥 Đọc ${khbls.length} HBL của ${m.job || 'job'}` + (miss ? ` – ${miss} HBL chưa nhận ra shipper, hãy chọn tay (ô đỏ)` : ' – đã nhận ra đủ shipper'));
+    kres = null; ksheet = null; renderHbl(); renderConsol();
+  }
+  function kcalc() {
+    if (!rules) return msg('Chưa có luật giá – bấm ↻');
+    if (!khbls.length) return msg('Chưa có HBL – bấm "Đọc HBL từ FMS"');
+    kres = K.calcConsol(rules, { route: $('k_route').value, pol: $('k_pol').value, c20: $('k_c20').value, c40: $('k_c40').value,
+      fsc: $('k_fsc').value, rate: $('k_rate').value, hbls: khbls, manual: kmanual });
+    ksheet = null; msg(''); renderConsol();
+  }
+  function renderConsol() {
+    if (!kres) { $('k_out').innerHTML = ''; return; }
+    const B = kres.B.map((l) => `<tr class="${l.price == null ? 'need' : ''}"><td>${esc(l.label)}</td>
+      <td><input data-m="${esc(l.key)}" value="${l.price ?? ''}" ${l.pctOfKeys ? 'disabled' : ''} style="width:80px"></td>
+      <td>${fmt(l.qty)}</td><td>${l.unit}</td><td><b>${fmt(l.amount)}</b></td><td class="small">${esc(l.note)}</td></tr>`).join('');
+    const C = kres.C.map((c) => `<tr><td>${esc(c.name)}</td><td>${fmt(c.cbm)}</td><td>${fmt(c.perCbm)}</td><td>${fmt(c.perSet)}</td><td><b>${fmt(c.total)}</b></td><td class="small">${esc(c.note)}</td></tr>`).join('');
+    // vấn đề chặn: thiếu giá B, thiếu mã phí/mã khách ở dòng FMS của shipper FOB
+    const needs = [...kres.need];
+    kres.fobRuns.forEach((f) => f.lines.forEach((l) => { if (l.need) needs.push(`${f.shipper}: ${l.label || l.code} – ${l.need}`); }));
+    if (!E.num($('k_rate').value) && kres.fobRuns.length) needs.push('Thiếu tỷ giá VCB (để nhập VND cho shipper FOB)');
+    kres.blockers = [...new Set(needs)];
+    const net = kres.net, o = kres.oplRun && kres.oplRun.lines[0];
+    $('k_out').innerHTML = `
+      <h4>B. COST TO OPL (USD)</h4><table><tr><th>Phí</th><th>Đơn giá</th><th>Qty</th><th>Unit</th><th>Thành tiền</th><th>Cơ sở</th></tr>${B}
+      <tr><td><b>SUBTOTAL (B)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalB)}</b></td><td></td></tr></table>
+      ${C ? `<h4>C. THU HỘ – shipper FOB (trừ khỏi B)</h4><table><tr><th>Shipper</th><th>CBM</th><th>USD/CBM</th><th>Theo bộ</th><th>Tổng</th><th>Cơ sở</th></tr>${C}
+      <tr><td><b>TOTAL (C)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalC)}</b></td><td></td></tr></table>` : ''}
+      <div class="net">NET = (B) − (C) = USD ${fmt(net)} → ${net >= 0 ? 'AR thu' : 'AP trả'} OPLTXG · 1 dòng OCEAN FREIGHT (${o ? o.unit : ''})</div>
+      ${kres.blockers.length ? `<div class="need">⚠️ Cần xử lý trước:<br>• ${kres.blockers.map(esc).join('<br>• ')}</div>` : ''}
+      <button class="btn" id="k_sheet" ${kres.need.length ? 'disabled' : ''}>① Tạo sheet COST</button>
+      <button class="btn red" id="k_run" ${ksheet && !kres.blockers.length ? '' : 'disabled'}>② Nhập FMS (shipper FOB → OPL)</button>
+      ${ksheet ? `<div class="small">✅ Đã tạo sheet: <a href="${ksheet.url}" target="_blank">${esc(ksheet.name)}</a> (NET trên sheet: ${fmt(ksheet.net)})</div>` : ''}`;
+    root.querySelectorAll('[data-m]').forEach((el) => el.onchange = () => { kmanual[el.dataset.m] = E.num(el.value); kcalc(); });
+    $('k_sheet').onclick = () => makeSheet(false);
+    $('k_run').onclick = startConsolRun;
+  }
+  async function makeSheet(overwrite, altName) {
+    const st = E.settings(rules), route = $('k_route').value, pol = $('k_pol').value;
+    const link = st['SHEET_' + route];
+    if (!link) return msg('❌ Chưa có link file luồng: thêm dòng SHEET_' + route + ' vào tab CAI_DAT');
+    const job = ($('k_job').value || '').toUpperCase();
+    if (!job) return msg('❌ Chưa có số job');
+    const c20 = +$('k_c20').value || 0, c40 = +$('k_c40').value || 0;
+    const cont = [c20 ? c20 + '×20DC' : '', c40 ? c40 + '×40HQ' : ''].filter(Boolean).join(' + ');
+    const polName = { HCM: 'HOCHIMINH', HPH: 'HAIPHONG', DAD: 'DANANG' }[pol] || pol;
+    const pod = st['POD_' + route] || '';
+    const name = altName || ('COST ' + pol + ' ' + job.replace(/^VN\d{2}[A-Z]/, ''));
+    const data = {
+      sheetUrl: link, name, overwrite,
+      title: `COST TO OPL — ${job} | CFS-CY CONSOL ${cont} | ${polName}${pod ? ' → ' + pod : ''}`,
+      info: [['JOB', job, 'CONTAINER', cont], ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', 'HBL', khbls.length]],
+      hbls: khbls.map((h) => ({ hbl: h.hbl, shipper: h.shipper, term: termOf(h.shipper), pkgs: h.pkgs, kgs: h.kgs, cbm: h.cbm })),
+      B: kres.B.map((l) => ({ key: l.key, label: l.label, price: l.price, qty: l.qty, qtyF: l.qtyF, unit: l.unit, lo: l.lo, hi: l.hi, note: l.note, pct: l.pct, pctOfKeys: l.pctOfKeys })),
+      C: kres.C.map((c) => ({ name: c.name || c.shipper, idx: c.idx, perCbm: c.perCbm, perSet: c.perSet, note: c.note })),
+    };
+    msg('Đang tạo sheet ' + name + '...');
+    const r = await chrome.runtime.sendMessage({ cmd: 'cost', data });
+    if (!r.ok && r.exists) {
+      return ask(`Sheet "${name}" đã có trong file luồng.`, [['Tạo bản mới "' + name + ' (2)"', () => makeSheet(false, name + ' (2)')],
+        ['Ghi đè bản cũ', () => makeSheet(true, name)], ['Huỷ', () => msg('Đã huỷ tạo sheet')]]);
+    }
+    if (!r.ok) return msg('❌ ' + r.error);
+    ksheet = r;
+    const diff = Math.abs((Number(r.net) || 0) - kres.net);
+    msg(diff < 0.01 ? `✅ Đã tạo ${name}. NET trên sheet khớp: USD ${fmt(r.net)}` : `⚠️ Đã tạo ${name} nhưng NET trên sheet (${fmt(r.net)}) khác extension (${fmt(kres.net)}) – kiểm tra lại trước khi nhập FMS`);
+    if (diff >= 0.01) ksheet = null;
+    renderConsol();
+  }
+  function ask(text, buttons) {
+    const a = $('ask'); a.style.display = 'block';
+    a.innerHTML = `<div>${esc(text)}</div>` + buttons.map((b, i) => `<button class="btn ${i ? '' : 'red'}" data-a="${i}">${esc(b[0])}</button>`).join('');
+    a.querySelectorAll('[data-a]').forEach((el) => el.onclick = () => { a.style.display = 'none'; buttons[+el.dataset.a][1](); });
+  }
+  // Chạy tuần tự: từng shipper FOB (giữ form mở) → hỏi → OPL
+  function startConsolRun() {
+    const groups = kres.fobRuns.map((f) => ({ label: f.shipper, customer: f.customer, lines: f.lines.filter((l) => !l.off).map(({ baseRef, ...l }) => l), done: 0 }));
+    krun = { groups, gi: 0, opl: { label: 'OPL', customer: kres.oplRun.customer, lines: kres.oplRun.lines, done: 0 }, phase: 'fob' };
+    nextGroup();
+  }
+  function sendGroup(g, keepOpen) {
+    msg(`▶ ${g.label}: nhập ${g.lines.length - g.done} dòng...`);
+    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { customer: g.customer, rate: E.num($('k_rate').value), lines: g.lines.slice(g.done), keepOpen } }, '*');
+  }
+  function nextGroup() {
+    if (krun.phase === 'fob' && krun.gi < krun.groups.length) return sendGroup(krun.groups[krun.gi], true);
+    krun.phase = 'ask';
+    const o = krun.opl.lines[0];
+    ask(`Đã xong hết shipper FOB. Nhập dòng OCEAN FREIGHT ${o.ar ? 'AR thu' : 'AP trả'} OPLTXG = USD ${fmt(o.price)} luôn không?`, [
+      ['Có, nhập OPL', () => { krun.phase = 'opl'; sendGroup(krun.opl, false); }],
+      ['Để sau', () => { msg('Đã nhập xong shipper FOB. Dòng OPL chưa nhập (bấm ② lại sẽ hỏi lại).'); krun = null; }]]);
+  }
+  function onConsolMsg(m) {
+    const g = krun.phase === 'opl' ? krun.opl : krun.groups[krun.gi];
+    if (m.type === 'progress') msg(`${g.label} (${g.done + m.i + 1}/${g.lines.length}) ${m.text}`);
+    if (m.type === 'saved') g.doneNow = (m.i + 1);
+    if (m.type === 'done') {
+      g.done = g.lines.length;
+      if (krun.phase === 'opl') { msg('✅ Xong lô gom: đã nhập shipper FOB và dòng OPL. Bạn tự Create Accounts từng khách.'); krun = null; return; }
+      krun.gi++; nextGroup();
+    }
+    if (m.type === 'error' || m.type === 'need') {
+      g.done += g.doneNow || 0; g.doneNow = 0;
+      const k = krun;
+      ask(`${m.text}\n(${g.label}: đã lưu ${g.done}/${g.lines.length} dòng)`, [
+        ['▶ Chạy tiếp', () => { krun = k; sendGroup(g, k.phase !== 'opl'); }],
+        ['Dừng', () => { krun = null; msg('Đã dừng.'); }]]);
+    }
+    if (m.type === 'done' || m.type === 'saved') {} // đã xử lý
+  }
+  $('tabS').onclick = () => setTab(false);
+  $('tabK').onclick = () => setTab(true);
+  $('k_route').onchange = () => { fillPols(); khbls = khbls.map((h) => ({ ...h, shipper: K.matchShipper(rules, $('k_route').value, h.remark) })); kres = null; renderHbl(); renderConsol(); };
+  $('k_read').onclick = () => { msg('Đang đọc bảng HBL...'); window.postMessage({ src: 'srfms-panel', cmd: 'readHbl' }, '*'); };
+  $('k_calc').onclick = kcalc;
+  $('k_getRate').onclick = async () => {
+    const r = await chrome.runtime.sendMessage({ cmd: 'rate' });
+    if (r.ok) { $('k_rate').value = r.rate; msg('Tỷ giá bán VCB: ' + fmt(r.rate)); if (kres) kcalc(); } else msg('❌ ' + r.error);
   };
   loadRules();
 })();

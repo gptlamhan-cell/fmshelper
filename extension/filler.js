@@ -156,7 +156,7 @@
   async function fillLine(w, line, cust, rate) {
     setVal(w, 'currency_type', cust.currency === 'USD' ? 1 : 7);
     setVal(w, 'account_type', cust.accType === 'Foreign Bill' ? 1 : cust.accType === 'Domestic Bill' ? 2 : 0);
-    setVal(w, 'credit_debit_type', 1); // AR
+    setVal(w, 'credit_debit_type', line.ar === false ? 0 : 1); // AR (AP khi NET âm)
     const how = await pickFee(w, line.code);
 
     if (line.mode === 'CVT') {
@@ -180,7 +180,7 @@
     return how;
   }
 
-  async function run({ customer, lines, rate }) {
+  async function run({ customer, lines, rate, keepOpen }) {
     stopFlag = false;
     const T0 = Date.now();
     let w = await waitNewFee();
@@ -216,7 +216,7 @@
       if (done === 'err') throw new Error('FMS báo: ' + errText.slice(0, 150) + ' (dòng ' + l.code + ')');
       say('saved', { i, code: l.code, unsure: !done || done === 'time', sec: ((Date.now() - t1) / 1000).toFixed(1), how });
 
-      if (i < lines.length - 1) {
+      if (i < lines.length - 1 || keepOpen) {
         if (!clickIn(w, 'New')) throw new Error('Không bấm được nút New trong form New fee');
         // Chờ form mới: sẵn sàng + ô phí trống
         await until(() => { const w2 = readyWin(); return w2 && !rawOf(field(w2, 'fee_type_id')) ? w2 : null; },
@@ -224,9 +224,34 @@
       }
     }
     w = newFeeWin();
-    if (w) clickIn(w, 'Close');
+    if (w && !keepOpen) clickIn(w, 'Close');
     const sec = ((Date.now() - T0) / 1000).toFixed(1);
-    say('done', { text: '✅ Đã nhập ' + lines.length + '/' + lines.length + ' dòng trong ' + sec + ' giây. Bạn tự Create Accounts.' });
+    say('done', { text: '✅ ' + (customer.name || customer.code) + ': nhập ' + lines.length + '/' + lines.length + ' dòng trong ' + sec + ' giây.' });
+  }
+
+  // ĐỌC DANH SÁCH HBL ở cuối trang job (chỉ đọc lưới trên màn hình, không gọi API)
+  function readHbl() {
+    for (const w of allWins()) {
+      try {
+        if (!w.Ext) continue;
+        const grids = w.Ext.ComponentQuery.query('gridpanel').filter((g) => {
+          const t = (g.getColumns ? g.getColumns() : []).map((c) => String(c.text || '').trim());
+          return t.includes('HBL Code') && t.some((x) => /^Volume/i.test(x));
+        });
+        const g = grids.find((x) => x.isVisible(true)) || grids[0];
+        if (!g) continue;
+        const col = (re) => { const c = g.getColumns().find((c) => re.test(String(c.text || '').trim())); return c && c.dataIndex; };
+        const di = { sub: col(/^Sub Order/i), hbl: col(/^HBL Code/i), qty: col(/^Quantity/i), gw: col(/^G\.?W/i), vol: col(/^Volume/i), rm: col(/^HBL Remark/i) };
+        const rows = [];
+        g.getStore().each((r) => {
+          const v = (k) => (di[k] ? r.get(di[k]) : '');
+          rows.push({ sub: v('sub'), hbl: v('hbl') || v('sub'), pkgs: Number(v('qty')) || 0, kgs: Number(v('gw')) || 0, cbm: Number(v('vol')) || 0, remark: String(v('rm') || '') });
+        });
+        const m = String(rows[0] && (rows[0].sub || rows[0].hbl) || '').match(/VN\d{2}[A-Z]\d{4}/i);
+        return { ok: true, job: m ? m[0].toUpperCase() : '', rows };
+      } catch (_) {}
+    }
+    return { ok: false, error: 'Không thấy bảng HBL. Mở job, kéo xuống cuối trang cho hiện bảng HBL rồi thử lại.' };
   }
 
   window.addEventListener('message', async (e) => {
@@ -234,6 +259,7 @@
     if (!m || m.src !== 'srfms-panel') return;
     if (m.cmd === 'stop') { stopFlag = true; return; }
     if (m.cmd === 'check') { say('check', { ready: !!newFeeWin() }); return; }
+    if (m.cmd === 'readHbl') { say('hbl', readHbl()); return; }
     if (m.cmd === 'run') {
       try { await run(m.payload); } catch (err) { say('error', { text: '❌ ' + err.message }); }
     }
