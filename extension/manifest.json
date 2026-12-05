@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "SUN-REIGN FMS Helper",
+  "version": "0.1.0",
+  "description": "Tính giá bán theo luật trong Google Sheet và tự điền dòng phí vào FMS.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://global.fms.sunmarr.com/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*",
+    "https://portal.vietcombank.com.vn/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://global.fms.sunmarr.com/*"], "js": ["engine.js", "panel.js"], "run_at": "document_idle", "all_frames": false },
+    { "matches": ["https://global.fms.sunmarr.com/*"], "js": ["filler.js"], "world": "MAIN", "run_at": "document_idle", "all_frames": false }
+  ],
+  "options_page": "options.html",
+  "action": { "default_title": "SUN-REIGN FMS Helper", "default_popup": "options.html" },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" }
+}

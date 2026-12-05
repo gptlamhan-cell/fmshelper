@@ -1,0 +1,12 @@
+{
+ "KHACH":[{"ma_luong":"SJS","ten":"SODEMA JOINT STOCK COMPANY","tu_khoa_fms":"SODEMA","ma_fms":"VN23019","loai_khach":"VN","tien_te":"VND","acc_type":"Freight Invoice","ghi_chu":"Không dùng VN23031"}],
+ "BIEU_GIA":[
+  {"thu_tu":1,"ma_luong":"SJS","shipper":"","ma_phi":"419","ten_phi":"O/F","cach_tinh":"NHAP","gia":"","gia_20":"","gia_40":"","tien_te_gia":"USD","min":"","pct_cua":"","unit":"CONT","vat":0,"ghi_chu":"O/F thay đổi theo lô"},
+  {"thu_tu":2,"ma_luong":"SJS","shipper":"","ma_phi":"006","ten_phi":"THC","cach_tinh":"CONT","gia":"","gia_20":"","gia_40":220,"tien_te_gia":"USD","min":"","pct_cua":"","unit":"","vat":8,"ghi_chu":""},
+  {"thu_tu":3,"ma_luong":"SJS","shipper":"","ma_phi":"447","ten_phi":"D/O","cach_tinh":"SET","gia":40,"gia_20":"","gia_40":"","tien_te_gia":"USD","min":"","pct_cua":"","unit":"SET","vat":8,"ghi_chu":""},
+  {"thu_tu":4,"ma_luong":"SJS","shipper":"","ma_phi":"665","ten_phi":"CLEANING","cach_tinh":"CONT","gia":"","gia_20":"","gia_40":35,"tien_te_gia":"USD","min":"","pct_cua":"","unit":"CONT","vat":8,"ghi_chu":""},
+  {"thu_tu":5,"ma_luong":"SJS","shipper":"","ma_phi":"637","ten_phi":"CIC","cach_tinh":"CONT","gia":"","gia_20":"","gia_40":120,"tien_te_gia":"USD","min":"","pct_cua":"","unit":"CONT","vat":8,"ghi_chu":""},
+  {"thu_tu":6,"ma_luong":"SJS","shipper":"","ma_phi":"629","ten_phi":"CUSTOMS","cach_tinh":"SET","gia":1000000,"gia_20":"","gia_40":"","tien_te_gia":"VND","min":"","pct_cua":"","unit":"SET","vat":8,"ghi_chu":"Qty = số bộ tờ khai"}
+ ],
+ "TEN_PHI":[{"ten_bao_gia":"O/F","ma_fms":"419","ten_fms":"OCEAN FREIGHT"},{"ten_bao_gia":"THC","ma_fms":"006","ten_fms":"THC"},{"ten_bao_gia":"D/O","ma_fms":"447","ten_fms":"D/O CHARGE"},{"ten_bao_gia":"CLEANING","ma_fms":"665","ten_fms":"CLEANING FEE"},{"ten_bao_gia":"CIC","ma_fms":"637","ten_fms":"CONTAINER IMBALANCE CHARGE"},{"ten_bao_gia":"CUSTOMS","ma_fms":"629","ten_fms":"CUSTOMS FEE"}]
+}
