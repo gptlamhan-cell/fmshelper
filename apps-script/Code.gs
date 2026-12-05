@@ -6,7 +6,8 @@
  *         (Thực thi với tư cách: Tôi; Người có quyền truy cập: Bất kỳ ai).
  * Extension gửi kèm TOKEN; sai TOKEN thì không đọc được giá.
  */
-const TABS = ['KHACH', 'BIEU_GIA', 'TEN_PHI'];
+// Đọc MỌI tab (trừ HUONG_DAN) → thêm tab mới không cần triển khai lại
+const SKIP = ['HUONG_DAN'];
 
 function doGet(e) {
   const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
@@ -15,9 +16,9 @@ function doGet(e) {
   }
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const out = { ok: true, updated: new Date().toISOString() };
-  TABS.forEach(function (name) {
-    const sh = ss.getSheetByName(name);
-    if (!sh) { out[name] = []; return; }
+  ss.getSheets().forEach(function (sh) {
+    const name = sh.getName();
+    if (SKIP.indexOf(name) >= 0) return;
     const values = sh.getDataRange().getValues();
     const head = values[0].map(function (h) { return String(h).trim(); });
     out[name] = values.slice(1)

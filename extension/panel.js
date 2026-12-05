@@ -45,6 +45,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
       <div><label>CBM</label><input id="cbm" type="number" step="0.001" value="0"></div>
       <div><label>Số HBL</label><input id="hbl" type="number" value="1" min="1"></div>
       <div><label>Tỷ giá bán VCB</label><input id="rate" type="number" placeholder="vd 26000"></div>
+      <div><label>FSC % (0 = không thu)</label><input id="fsc" type="number" step="0.1" min="0"></div>
     </div>
     <button class="btn" id="getRate">Lấy tỷ giá VCB</button>
     <button class="btn" id="calc">Tính giá</button>
@@ -62,6 +63,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     const s = await chrome.storage.local.get(['rules', 'syncedAt']);
     rules = s.rules || null;
     $('syncInfo').textContent = rules ? 'Luật giá đồng bộ lúc ' + new Date(s.syncedAt).toLocaleString('vi-VN') : 'Chưa có luật giá – bấm ↻';
+    const st = rules ? E.settings(rules) : {};
+    if (st.FSC !== undefined && st.FSC !== '') $('fsc').value = st.FSC;
     $('route').innerHTML = rules ? E.listRoutes(rules).map((r) => `<option value="${r.id}">${r.id} – ${r.name}</option>`).join('') : '';
     fillShippers();
   }
@@ -105,7 +108,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
       l[k] = E.num(el.value);
       if (l[k] != null && /giá|tỷ giá/i.test(l.need) && l.price != null && (l.mode !== 'CVT' || result.rate)) l.need = '';
     }
-    recalcTotals(); render();
+    E.applyPct(result.lines); recalcTotals(); render();
   }
   function recalcTotals() {
     const t = { USD: 0, VND: 0 };
@@ -124,7 +127,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
       saved = new Set();
       result = E.calculate(rules, {
         route: $('route').value, shipper: $('shipper').value, scope: $('scope').value,
-        c20: $('c20').value, c40: $('c40').value, sets: $('sets').value, cbm: $('cbm').value, hbl: $('hbl').value, rate: $('rate').value,
+        c20: $('c20').value, c40: $('c40').value, sets: $('sets').value, cbm: $('cbm').value, hbl: $('hbl').value, rate: $('rate').value, fsc: $('fsc').value,
       });
       msg(''); render();
     } catch (e) { msg('❌ ' + e.message); }
@@ -135,7 +138,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     runIdx = idx;
     msg('Đang chạy... đừng bấm vào FMS.');
     window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: {
-      customer: result.customer, rate: result.rate, lines: idx.map((i) => result.lines[i]) } }, '*');
+      customer: result.customer, rate: result.rate,
+      lines: idx.map((i) => { const { baseRef, ...l } = result.lines[i]; return l; }) } }, '*');
   }
   let runIdx = [];
   window.addEventListener('message', (e) => {

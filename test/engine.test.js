@@ -25,4 +25,18 @@ R4.BIEU_GIA.forEach(b=>b.loai_hang='FULL CƯỚC');R4.BIEU_GIA[5].loai_hang='FUL
 assert.deepEqual(E.listScopes(R4,'SJS'),['FULL CƯỚC','CHỈ HẢI QUAN']);
 let r5=E.calculate(R4,{route:'SJS',scope:'chỉ hải quan',c40:1,sets:2});
 assert.deepEqual(r5.lines.map(l=>l.code),['629']);assert.equal(r5.totals.VND,2000000);
+// FSC theo % người dùng, lô 1x20 + 2x40, trucking VND
+const R6={KHACH:[{ma_luong:'CHINLI',ten:'CHINLI',loai_khach:'VN',tien_te:'VND'}],TEN_PHI:[],CAI_DAT:[{ten:'FSC',gia_tri:15}],BIEU_GIA:[
+{ma_luong:'CHINLI',ma_phi:'421',cach_tinh:'CONT',gia_20:3300000,gia_40:3400000,tien_te_gia:'VND',vat:8},
+{ma_luong:'CHINLI',ma_phi:'865',cach_tinh:'PCT',gia:'',pct_cua:'421',tien_te_gia:'VND',vat:8}]};
+assert.equal(E.settings(R6).FSC,15);
+let r6=E.calculate(R6,{route:'CHINLI',c20:1,c40:2,fsc:15});
+assert.deepEqual(r6.lines.map(l=>[l.code,l.unit,l.qty,l.price]),[['421',"20'DC",1,3300000],['865',"20'DC",1,495000],['421',"40'HQ",2,3400000],['865',"40'HQ",2,510000]]);
+// sửa giá trucking trên bảng → FSC tự tính lại
+r6.lines[0].price=2000000;E.applyPct(r6.lines);assert.equal(r6.lines[1].price,300000);
+// 0% → không có FSC
+assert.equal(E.calculate(R6,{route:'CHINLI',c40:1,fsc:0}).lines.filter(l=>l.code==='865').length,0);
+// trucking theo chuyến (hàng lẻ)
+R6.BIEU_GIA[0]={ma_luong:'CHINLI',ma_phi:'421',cach_tinh:'SHIPMENT',gia:1500000,tien_te_gia:'VND',vat:8};
+let r7=E.calculate(R6,{route:'CHINLI',fsc:10});assert.equal(r7.lines[1].price,150000);assert.equal(r7.lines[1].unit,'SHIPMENT');
 console.log('OK – tất cả test đạt');

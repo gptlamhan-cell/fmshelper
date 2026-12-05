@@ -30,6 +30,13 @@
     return [...set];
   }
 
+  // Đọc tab CAI_DAT → { FSC: 15, ... }
+  function settings(rules) {
+    const o = {};
+    (rules.CAI_DAT || []).forEach((r) => { if (r.ten) o[up(r.ten)] = r.gia_tri; });
+    return o;
+  }
+
   // Danh sách loại hàng (phạm vi dịch vụ) của 1 luồng, lấy từ cột loai_hang
   const splitScopes = (v) => String(v || '').split(';').map(up).filter(Boolean);
   function listScopes(rules, routeId) {
@@ -111,9 +118,9 @@
       else if (basis === 'RT') { line.price = p; line.qty = round2(Math.max(rt, min)); if (!line.unit) line.unit = 'RT'; }
       else if (basis === 'HBL') { line.price = p; line.qty = hbl; if (!line.unit) line.unit = 'SET'; }
       else if (basis === 'PCT') {
-        line.pct = p; line.pctOf = String(r.pct_cua || '').split(/[;,\s]+/).filter(Boolean).map((c) => c.padStart(3, '0'));
-        line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT';
-        pctRules.push(line);
+        // % của phí khác (vd FSC = % × Trucking). gia trống → lấy % người dùng nhập (input.fsc)
+        pctRules.push({ tpl: line, pct: p ?? num(input.fsc), of: String(r.pct_cua || '').split(/[;,\s]+/).filter(Boolean).map((c) => c.padStart(3, '0')) });
+        continue;
       } else if (basis === 'NHAP') { line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT'; line.need = p == null ? 'Nhập giá tay' : ''; }
       else line.need = 'Cách tính lạ: ' + (basis || '(trống)');
       if (basis !== 'PCT' && line.price == null && !line.need) line.need = 'Thiếu giá trong biểu giá';
@@ -121,13 +128,16 @@
       lines.push(line);
     }
 
-    // Phí % (vd FSC = 15% × trucking): tính sau cùng
-    for (const l of pctRules) {
-      const base = lines.filter((x) => l.pctOf.includes(x.code) && x.price != null)
-        .reduce((s, x) => s + x.price * x.qty, 0);
-      l.price = round2(base * (l.pct || 0) / 100);
-      if (!base) l.need = 'Không có phí gốc để tính %';
+    // Phí % (vd FSC): mỗi dòng phí gốc (Trucking 20'DC, 40'HQ, chuyến...) sinh 1 dòng % tương ứng
+    for (const pr of pctRules) {
+      if (!pr.pct) continue; // 0% hoặc trống → không có phí này
+      lines.filter((b) => pr.of.includes(b.code) && !b.pctBase).forEach((b) => {
+        const l = { ...pr.tpl, pct: pr.pct, baseRef: b, qty: b.qty, unit: b.unit, priceCur: b.priceCur, pctBase: true, need: '' };
+        l.label = (l.label || 'FSC') + ' ' + pr.pct + '%';
+        lines.splice(lines.indexOf(b) + 1, 0, l);
+      });
     }
+    applyPct(lines);
 
     // Quy đổi theo tiền tệ của khách
     for (const l of lines) {
@@ -157,7 +167,20 @@
     };
   }
 
-  const api = { calculate, listRoutes, listShippers, listScopes, num };
+  // Tính lại các dòng % theo giá hiện tại của dòng gốc (dùng cả khi người dùng sửa giá trên bảng)
+  function applyPct(lines) {
+    for (const l of lines) {
+      if (!l.pctBase) continue;
+      const b = l.baseRef;
+      l.qty = b.qty; l.unit = b.unit; if (b.off) l.off = true;
+      if (b.price == null) { l.price = null; l.need = 'Chờ giá ' + (b.label || b.code); continue; }
+      const v = b.price * l.pct / 100;
+      l.price = b.priceCur === 'VND' ? Math.round(v) : round2(v);
+      l.need = '';
+    }
+  }
+
+  const api = { calculate, listRoutes, listShippers, listScopes, applyPct, settings, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FmsEngine = api;
 })(typeof self !== 'undefined' ? self : this);
