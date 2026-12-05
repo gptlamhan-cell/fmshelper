@@ -14,20 +14,43 @@
   const up = (s) => String(s || '').trim().toUpperCase();
   const round2 = (n) => Math.round(n * 100) / 100;
 
-  // Danh sách luồng (khách) để chọn trên giao diện
+  // Danh sách luồng: mỗi ma_luong chỉ 1 lần
   function listRoutes(rules) {
-    return (rules.KHACH || []).filter((k) => k.ma_luong).map((k) => ({
-      id: up(k.ma_luong), name: k.ten || k.ma_luong,
-    }));
+    const seen = new Map();
+    (rules.KHACH || []).forEach((k) => {
+      const id = up(k.ma_luong); if (!id) return;
+      if (!seen.has(id)) seen.set(id, { id, name: k.ten || id, count: 0 });
+      seen.get(id).count++;
+    });
+    return [...seen.values()].map((r) => ({ id: r.id, name: r.count > 1 ? r.count + ' khách' : r.name }));
   }
 
-  // Danh sách shipper có biểu giá riêng trong 1 luồng
+  // Shipper của 1 luồng: ưu tiên các dòng KHACH (mỗi shipper = 1 Fee Object riêng),
+  // cộng thêm shipper chỉ có trong BIEU_GIA (luồng 1 khách thu, nhiều shipper như PEIHAI)
   function listShippers(rules, routeId) {
-    const set = new Set();
-    (rules.BIEU_GIA || []).forEach((r) => {
-      if (up(r.ma_luong) === up(routeId) && up(r.shipper)) set.add(up(r.shipper));
+    const out = new Map();
+    (rules.KHACH || []).forEach((k) => {
+      if (up(k.ma_luong) === up(routeId) && up(k.shipper)) out.set(up(k.shipper), { id: up(k.shipper), name: k.ten || k.shipper, own: true });
     });
-    return [...set];
+    (rules.BIEU_GIA || []).forEach((r) => {
+      if (up(r.ma_luong) === up(routeId) && up(r.shipper) && !out.has(up(r.shipper))) out.set(up(r.shipper), { id: up(r.shipper), name: up(r.shipper), own: false });
+    });
+    return [...out.values()];
+  }
+  // Luồng có nhiều khách thu tiền → bắt buộc chọn shipper
+  const shipperRequired = (rules, routeId) => (rules.KHACH || []).filter((k) => up(k.ma_luong) === up(routeId)).length > 1;
+
+  // Tìm khách thu tiền (Fee Object) theo luồng + shipper
+  function findCustomer(rules, routeId, shipper) {
+    const rows = (rules.KHACH || []).filter((k) => up(k.ma_luong) === routeId);
+    if (!rows.length) throw new Error('Không tìm thấy luồng ' + routeId + ' trong sheet KHACH');
+    const exact = shipper && rows.find((k) => up(k.shipper) === shipper);
+    if (exact) return exact;
+    const generic = rows.filter((k) => !up(k.shipper));
+    if (generic.length === 1) return generic[0];
+    throw new Error(shipper
+      ? 'Shipper ' + shipper + ' chưa có dòng trong KHACH của luồng ' + routeId
+      : 'Luồng ' + routeId + ' có nhiều khách – hãy chọn Shipper');
   }
 
   // Đọc tab CAI_DAT → { FSC: 15, ... }
@@ -56,8 +79,7 @@
    */
   function calculate(rules, input) {
     const routeId = up(input.route);
-    const cust = (rules.KHACH || []).find((k) => up(k.ma_luong) === routeId);
-    if (!cust) throw new Error('Không tìm thấy luồng ' + routeId + ' trong sheet KHACH');
+    const cust = findCustomer(rules, routeId, up(input.shipper));
 
     const custType = up(cust.loai_khach); // VN | NN | EPE
     const custCur = up(cust.tien_te) || (custType === 'NN' ? 'USD' : 'VND');
@@ -180,7 +202,7 @@
     }
   }
 
-  const api = { calculate, listRoutes, listShippers, listScopes, applyPct, settings, num };
+  const api = { calculate, listRoutes, listShippers, shipperRequired, listScopes, applyPct, settings, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FmsEngine = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -39,4 +39,17 @@ assert.equal(E.calculate(R6,{route:'CHINLI',c40:1,fsc:0}).lines.filter(l=>l.code
 // trucking theo chuyến (hàng lẻ)
 R6.BIEU_GIA[0]={ma_luong:'CHINLI',ma_phi:'421',cach_tinh:'SHIPMENT',gia:1500000,tien_te_gia:'VND',vat:8};
 let r7=E.calculate(R6,{route:'CHINLI',fsc:10});assert.equal(r7.lines[1].price,150000);assert.equal(r7.lines[1].unit,'SHIPMENT');
+// Luồng FULLCHAIN: 2 khách, mỗi shipper 1 Fee Object + bảng giá riêng
+const R8={TEN_PHI:[],KHACH:[{ma_luong:'FULLCHAIN',shipper:'CHINLI',ten:'CHINLI MY PHUOC',ma_fms:'VN24255',loai_khach:'VN',tien_te:'VND'},
+ {ma_luong:'FULLCHAIN',shipper:'GZT',ten:'GARZITTO',ma_fms:'VN24253',loai_khach:'VN',tien_te:'VND'}],BIEU_GIA:[
+ {ma_luong:'FULLCHAIN',shipper:'CHINLI',ma_phi:'768',cach_tinh:'SET',gia:650000,tien_te_gia:'VND'},
+ {ma_luong:'FULLCHAIN',shipper:'GZT',ma_phi:'768',cach_tinh:'SET',gia:800000,tien_te_gia:'VND'}]};
+assert.deepEqual(E.listRoutes(R8).map(r=>r.id),['FULLCHAIN']);
+assert.deepEqual(E.listShippers(R8,'FULLCHAIN').map(s=>s.id),['CHINLI','GZT']);
+assert.ok(E.shipperRequired(R8,'FULLCHAIN'));
+assert.throws(()=>E.calculate(R8,{route:'FULLCHAIN'}),/chọn Shipper/);
+let r8=E.calculate(R8,{route:'FULLCHAIN',shipper:'GZT'});
+assert.equal(r8.customer.code,'VN24253');assert.equal(r8.lines.length,1);assert.equal(r8.lines[0].price,800000);
+// SJS (1 khách, không shipper) vẫn chạy
+assert.equal(E.calculate(R,{route:'SJS',c40:1,rate:25990}).customer.code,'VN23019');
 console.log('OK – tất cả test đạt');

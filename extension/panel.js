@@ -70,7 +70,10 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
   }
   function fillShippers() {
     const list = rules ? E.listShippers(rules, $('route').value) : [];
-    $('shipper').innerHTML = '<option value="">(chung)</option>' + list.map((s) => `<option>${s}</option>`).join('');
+    const must = rules && E.shipperRequired(rules, $('route').value);
+    $('shipper').innerHTML = (must ? '<option value="">— chọn shipper —</option>' : '<option value="">(chung)</option>') +
+      list.map((s) => `<option value="${s.id}">${s.name === s.id ? s.id : s.name + ' (' + s.id + ')'}</option>`).join('');
+    if (must && list.length === 1) $('shipper').value = list[0].id;
     const scopes = rules ? E.listScopes(rules, $('route').value) : [];
     $('scope').innerHTML = scopes.length ? scopes.map((s) => `<option>${s}</option>`).join('') : '<option value="">(tất cả)</option>';
   }
@@ -123,6 +126,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
 
   function calc() {
     if (!rules) return msg('Chưa có luật giá. Bấm ↻ để đồng bộ.');
+    if (E.shipperRequired(rules, $('route').value) && !$('shipper').value) return msg('⚠️ Luồng này có nhiều khách – hãy chọn Shipper.');
     try {
       saved = new Set();
       result = E.calculate(rules, {
@@ -153,7 +157,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
 
   $('fab').onclick = () => { const b = $('box'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; };
   $('x').onclick = () => ($('box').style.display = 'none');
-  $('route').onchange = fillShippers;
+  $('route').onchange = () => { fillShippers(); result = null; render(); };
+  $('shipper').onchange = () => { result = null; render(); };
   $('calc').onclick = calc;
   $('sync').onclick = async () => {
     msg('Đang đồng bộ...');
