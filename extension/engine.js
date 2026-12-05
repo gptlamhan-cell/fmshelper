@@ -133,7 +133,7 @@
       if (!pr.pct) continue; // 0% hoặc trống → không có phí này
       lines.filter((b) => pr.of.includes(b.code) && !b.pctBase).forEach((b) => {
         const l = { ...pr.tpl, pct: pr.pct, baseRef: b, qty: b.qty, unit: b.unit, priceCur: b.priceCur, pctBase: true, need: '' };
-        l.label = (l.label || 'FSC') + ' ' + pr.pct + '%';
+        l.note = pr.pct + '% × ' + (b.label || b.code);
         lines.splice(lines.indexOf(b) + 1, 0, l);
       });
     }
