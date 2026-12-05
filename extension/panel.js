@@ -83,6 +83,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
 </div>
 <button id="fab">💰 Nhập giá</button>`;
   const $ = (id) => root.getElementById(id);
+  function esc(t) { return String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   const fmt = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }));
   const msg = (t) => { $('msg').style.display = t ? 'block' : 'none'; $('msg').textContent = t || ''; };
 
@@ -93,15 +94,15 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const st = rules ? E.settings(rules) : {};
     if (st.FSC !== undefined && st.FSC !== '') { $('fsc').value = st.FSC; $('k_fsc').value = st.FSC; }
     fillConsolRoutes();
-    $('route').innerHTML = rules ? E.listRoutes(rules).map((r) => `<option value="${r.id}">${r.id} – ${r.name}</option>`).join('') : '';
+    $('route').innerHTML = rules ? E.listRoutes(rules).map((r) => `<option value="${r.id}">${r.id}</option>`).join('') : '';
     fillShippers();
   }
   function fillShippers() {
     const list = rules ? E.listShippers(rules, $('route').value) : [];
     const must = rules && E.shipperRequired(rules, $('route').value);
     $('shipper').innerHTML = (must ? '<option value="">— chọn shipper —</option>' : '<option value="">(chung)</option>') +
-      list.map((s) => `<option value="${s.id}">${s.name === s.id ? s.id : s.name + ' (' + s.id + ')'}</option>`).join('');
-    if (must && list.length === 1) $('shipper').value = list[0].id;
+      list.map((s) => `<option value="${s.id}" title="${esc(s.name)}">${s.id}</option>`).join('');
+    if (list.length === 1) $('shipper').value = list[0].id; // chỉ 1 shipper → chọn sẵn
     fillScopes(); fillMulti();
   }
   // Danh sách khách (dòng KHACH) của luồng; tick sẵn theo cột chay_ca_luong
@@ -205,7 +206,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   $('sync').onclick = async () => {
     msg('Đang đồng bộ...');
     const r = await chrome.runtime.sendMessage({ cmd: 'sync' });
-    msg(r.ok ? `✅ ${r.routes} luồng, ${r.fees} dòng giá` : '❌ ' + r.error);
+    msg(r.ok ? `✅ ${r.routes} luồng · ${r.customers} khách · ${r.fees} dòng giá` : '❌ ' + r.error);
     loadRules();
   };
   $('getRate').onclick = async () => {
@@ -291,7 +292,6 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
 
   // =================== 📦 LÔ GOM HÀNG ===================
   let kres = null, khbls = [], kmanual = {}, ksheet = null, krun = null;
-  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const setTab = (k) => {
     $('kbox').style.display = k ? 'block' : 'none'; $('sbox').style.display = k ? 'none' : 'block';
     $('tabK').className = k ? 'on' : ''; $('tabS').className = k ? '' : 'on';

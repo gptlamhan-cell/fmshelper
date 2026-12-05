@@ -19,7 +19,8 @@ async function syncRules() {
   const data = await res.json();
   if (!data.ok) return { ok: false, error: data.error || 'Lỗi đọc Sheet' };
   await chrome.storage.local.set({ rules: data, syncedAt: new Date().toISOString() });
-  return { ok: true, routes: (data.KHACH || []).length, fees: (data.BIEU_GIA || []).length };
+  const routes = new Set((data.KHACH || []).map((k) => String(k.ma_luong || '').trim().toUpperCase()).filter(Boolean));
+  return { ok: true, routes: routes.size, customers: (data.KHACH || []).length, fees: (data.BIEU_GIA || []).length };
 }
 
 async function vcbRate() {
