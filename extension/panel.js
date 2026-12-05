@@ -74,7 +74,10 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     $('shipper').innerHTML = (must ? '<option value="">— chọn shipper —</option>' : '<option value="">(chung)</option>') +
       list.map((s) => `<option value="${s.id}">${s.name === s.id ? s.id : s.name + ' (' + s.id + ')'}</option>`).join('');
     if (must && list.length === 1) $('shipper').value = list[0].id;
-    const scopes = rules ? E.listScopes(rules, $('route').value) : [];
+    fillScopes();
+  }
+  function fillScopes() {
+    const scopes = rules ? E.listScopes(rules, $('route').value, $('shipper').value) : [];
     $('scope').innerHTML = scopes.length ? scopes.map((s) => `<option>${s}</option>`).join('') : '<option value="">(tất cả)</option>';
   }
 
@@ -109,7 +112,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     else if (k === 'unit') l.unit = el.value.trim();
     else {
       l[k] = E.num(el.value);
-      if (l[k] != null && /giá|tỷ giá/i.test(l.need) && l.price != null && (l.mode !== 'CVT' || result.rate)) l.need = '';
+      if (l[k] != null && /^(Nhập giá|Thiếu giá|Thiếu tỷ giá)/.test(l.need) && l.price != null && (l.mode !== 'CVT' || result.rate)) l.need = '';
     }
     E.applyPct(result.lines); recalcTotals(); render();
   }
@@ -158,7 +161,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
   $('fab').onclick = () => { const b = $('box'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; };
   $('x').onclick = () => ($('box').style.display = 'none');
   $('route').onchange = () => { fillShippers(); result = null; render(); };
-  $('shipper').onchange = () => { result = null; render(); };
+  $('shipper').onchange = () => { fillScopes(); result = null; render(); };
   $('calc').onclick = calc;
   $('sync').onclick = async () => {
     msg('Đang đồng bộ...');

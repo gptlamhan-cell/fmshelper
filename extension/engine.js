@@ -62,10 +62,11 @@
 
   // Danh sách loại hàng (phạm vi dịch vụ) của 1 luồng, lấy từ cột loai_hang
   const splitScopes = (v) => String(v || '').split(';').map(up).filter(Boolean);
-  function listScopes(rules, routeId) {
+  function listScopes(rules, routeId, shipper) {
     const set = new Set();
     (rules.BIEU_GIA || []).forEach((r) => {
-      if (up(r.ma_luong) === up(routeId)) splitScopes(r.loai_hang).forEach((x) => set.add(x));
+      if (up(r.ma_luong) === up(routeId) && (!shipper || !up(r.shipper) || up(r.shipper) === up(shipper)))
+        splitScopes(r.loai_hang).forEach((x) => set.add(x));
     });
     return [...set];
   }
@@ -81,6 +82,7 @@
     const routeId = up(input.route);
     const cust = findCustomer(rules, routeId, up(input.shipper));
 
+    if (!String(cust.ma_fms || '').trim()) throw new Error('Khách "' + (cust.ten || cust.shipper) + '" chưa có mã FMS (cột ma_fms trong KHACH) – điền vào Sheet rồi ↻ Đồng bộ');
     const custType = up(cust.loai_khach); // VN | NN | EPE
     const custCur = up(cust.tien_te) || (custType === 'NN' ? 'USD' : 'VND');
     const accType = cust.acc_type || (custType === 'NN' ? 'Foreign Bill' : 'Freight Invoice');
@@ -94,7 +96,7 @@
 
     // Lấy dòng luật: dòng chung (shipper trống) + dòng riêng shipper.
     // Nếu shipper có dòng riêng cùng mã phí thì dòng riêng thắng.
-    const all = (rules.BIEU_GIA || []).filter((r) => up(r.ma_luong) === routeId && r.ma_phi !== '' && r.ma_phi != null &&
+    const all = (rules.BIEU_GIA || []).filter((r) => up(r.ma_luong) === routeId && (String(r.ma_phi || '').trim() || String(r.ten_phi || '').trim()) &&
       (!scope || !splitScopes(r.loai_hang).length || splitScopes(r.loai_hang).includes(scope)));
     const specific = all.filter((r) => shipper && up(r.shipper) === shipper);
     const generic = all.filter((r) => !up(r.shipper));
@@ -111,7 +113,7 @@
     const pctRules = [];
     for (const r of picked) {
       const basis = up(r.cach_tinh);
-      const code = String(r.ma_phi).padStart(3, '0');
+      const code = String(r.ma_phi || '').trim() ? String(r.ma_phi).trim().padStart(3, '0') : '???';
       const p20 = num(r.gia_20), p40 = num(r.gia_40), p = num(r.gia);
       const min = num(r.min) || 0;
       const vat = custType === 'VN' ? (num(r.vat) === null ? 8 : num(r.vat)) : null; // NN, EPE: không VAT
@@ -129,6 +131,7 @@
           line.price = pp ?? p; line.qty = q; line.unit = t === '20' ? "20'DC" : "40'HQ";
           if (basis === 'NHAP') line.need = line.price == null ? 'Nhập giá tay' : '';
           else if (line.price == null) line.need = 'Thiếu giá ' + line.unit + ' trong biểu giá';
+          if (code === '???') line.need = 'Thiếu mã phí FMS (ma_phi) trong Sheet';
           lines.push(line);
         });
         continue;
@@ -146,6 +149,7 @@
       } else if (basis === 'NHAP') { line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT'; line.need = p == null ? 'Nhập giá tay' : ''; }
       else line.need = 'Cách tính lạ: ' + (basis || '(trống)');
       if (basis !== 'PCT' && line.price == null && !line.need) line.need = 'Thiếu giá trong biểu giá';
+      if (code === '???') line.need = 'Thiếu mã phí FMS (ma_phi) trong Sheet';
       if (basis !== 'PCT' && line.qty === 0) continue;
       lines.push(line);
     }
