@@ -72,6 +72,11 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     </div>
     <button class="btn" id="getRate">Lấy tỷ giá VCB</button>
     <button class="btn" id="calc">Tính giá</button>
+    <div id="multi" style="display:none;margin-top:8px;padding:6px 8px;background:#fff0d6;border-radius:6px">
+      <div class="small"><b>🔁 CHẠY CẢ LUỒNG</b> – tick các khách thu tiền trong job này:</div>
+      <div id="mlist"></div>
+      <button class="btn red" id="mcalc">🔁 Tính cả luồng</button>
+    </div>
     <div id="out"></div>
   </div>
   <div class="bd" style="padding-top:0"><div class="small" id="syncInfo"></div><div id="msg"></div><div id="ask"></div></div>
@@ -97,7 +102,16 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     $('shipper').innerHTML = (must ? '<option value="">— chọn shipper —</option>' : '<option value="">(chung)</option>') +
       list.map((s) => `<option value="${s.id}">${s.name === s.id ? s.id : s.name + ' (' + s.id + ')'}</option>`).join('');
     if (must && list.length === 1) $('shipper').value = list[0].id;
-    fillScopes();
+    fillScopes(); fillMulti();
+  }
+  // Danh sách khách (dòng KHACH) của luồng; tick sẵn theo cột chay_ca_luong
+  function fillMulti() {
+    const route = $('route').value;
+    const ks = rules ? (rules.KHACH || []).filter((k) => String(k.ma_luong).toUpperCase() === route && String(k.shipper || '').trim()) : [];
+    $('multi').style.display = ks.length > 1 ? 'block' : 'none';
+    $('mlist').innerHTML = ks.map((k) => `<label style="display:inline-block;margin:4px 10px 0 0;font-size:12px;color:#3a1a00">
+      <input type="checkbox" data-mk="${String(k.shipper).toUpperCase()}" style="width:auto" ${String(k.chay_ca_luong || '').trim() ? 'checked' : ''}>
+      ${String(k.shipper).toUpperCase()} <span class="small">(${k.ma_fms || '?'} · ${k.tien_te || ''})</span></label>`).join('');
   }
   function fillScopes() {
     const scopes = (rules ? E.listScopes(rules, $('route').value, $('shipper').value) : []).filter((x) => !/VÀO OPL/.test(x));
@@ -154,7 +168,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     if (!rules) return msg('Chưa có luật giá. Bấm ↻ để đồng bộ.');
     if (E.shipperRequired(rules, $('route').value) && !$('shipper').value) return msg('⚠️ Luồng này có nhiều khách – hãy chọn Shipper.');
     try {
-      saved = new Set();
+      saved = new Set(); mres = null;
       result = E.calculate(rules, {
         route: $('route').value, shipper: $('shipper').value, scope: $('scope').value,
         c20: $('c20').value, c40: $('c40').value, sets: $('sets').value, cbm: $('cbm').value, hbl: $('hbl').value, rate: $('rate').value, fsc: $('fsc').value,
@@ -185,7 +199,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
 
   $('fab').onclick = () => { const b = $('box'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; };
   $('x').onclick = () => ($('box').style.display = 'none');
-  $('route').onchange = () => { fillShippers(); result = null; render(); };
+  $('route').onchange = () => { fillShippers(); result = null; mres = null; render(); };
   $('shipper').onchange = () => { fillScopes(); result = null; render(); };
   $('calc').onclick = calc;
   $('sync').onclick = async () => {
@@ -200,6 +214,80 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     if (r.ok) { $('rate').value = r.rate; msg('Tỷ giá bán VCB: ' + fmt(r.rate) + (r.time ? ' (cập nhật ' + r.time + ')' : '')); }
     else msg('❌ ' + r.error);
   };
+
+  // =================== 🔁 CHẠY CẢ LUỒNG ===================
+  let mres = null; // [{ shipper, res }]
+  function mcalc() {
+    if (!rules) return msg('Chưa có luật giá – bấm ↻');
+    const ids = [...root.querySelectorAll('[data-mk]')].filter((x) => x.checked).map((x) => x.dataset.mk);
+    if (!ids.length) return msg('⚠️ Hãy tick ít nhất 1 khách');
+    const route = $('route').value, errs = [];
+    mres = [];
+    for (const sid of ids) {
+      // loại hàng: dùng loại đang chọn nếu khách có, không thì loại đầu tiên của khách
+      const sc = E.listScopes(rules, route, sid).filter((x) => !/VÀO OPL/.test(x));
+      const scope = sc.includes($('scope').value) ? $('scope').value : (sc[0] || '');
+      try {
+        const res = E.calculate(rules, { route, shipper: sid, scope, c20: $('c20').value, c40: $('c40').value, sets: $('sets').value,
+          cbm: $('cbm').value, hbl: $('hbl').value, rate: $('rate').value, fsc: $('fsc').value });
+        mres.push({ shipper: sid, scope, res });
+      } catch (e) { errs.push(sid + ': ' + e.message); }
+    }
+    result = null; render();
+    msg(errs.length ? '❌ ' + errs.join('\n') : '');
+    renderMulti();
+  }
+  function mTotals(r) {
+    const t = { USD: 0, VND: 0 };
+    r.lines.forEach((l) => {
+      if (l.off || l.price == null || l.qty == null) return;
+      if (l.mode === 'USD') t.USD += l.price * l.qty;
+      else if (l.mode === 'CVT') t.VND += Math.round(l.price * r.rate) * l.qty;
+      else t.VND += l.price * l.qty;
+    });
+    return t;
+  }
+  function renderMulti() {
+    if (!mres) { $('out').innerHTML = ''; return; }
+    let blocked = false;
+    const html = mres.map((g, gi) => {
+      const r = g.res, c = r.customer;
+      const rows = r.lines.map((l, i) => {
+        if (!l.off && (l.need || l.price == null)) blocked = true;
+        return `<tr class="${l.need ? 'need' : ''}">
+        <td><input type="checkbox" data-g="${gi}" data-k="on" data-i="${i}" ${l.off ? '' : 'checked'} style="width:auto"></td>
+        <td>${l.code} ${l.name || l.label}</td>
+        <td><input data-g="${gi}" data-k="price" data-i="${i}" value="${l.price ?? ''}"> ${l.priceCur}</td>
+        <td><input data-g="${gi}" data-k="qty" data-i="${i}" value="${l.qty ?? ''}" style="width:50px"></td>
+        <td><input data-g="${gi}" data-k="unit" data-i="${i}" value="${l.unit}" style="width:62px"></td>
+        <td>${l.vat == null ? '–' : l.vat + '%'}</td><td class="small">${l.need || l.note || ''}</td></tr>`;
+      }).join('');
+      const t = mTotals(r);
+      return `<h4>${gi + 1}. ${esc(g.shipper)} – ${c.code} ${esc(c.name)} · ${c.currency} · ${c.accType}${g.scope ? ' · ' + esc(g.scope) : ''}</h4>
+        <table><tr><th></th><th>Phí</th><th>Đơn giá</th><th>Qty</th><th>Unit</th><th>VAT</th><th>Ghi chú</th></tr>${rows}</table>
+        <div class="tot">Tổng ${esc(g.shipper)}: ${t.USD ? 'USD ' + fmt(t.USD) + ' ' : ''}${t.VND ? 'VND ' + fmt(t.VND) : ''}</div>`;
+    }).join('');
+    $('out').innerHTML = html + `<button class="btn red" id="mrun" ${blocked ? 'disabled' : ''}>▶ Chạy cả luồng (${mres.length} khách, lần lượt)</button>
+      <button class="btn" id="mstop">⏸ Dừng</button>`;
+    root.querySelectorAll('[data-g]').forEach((el) => el.addEventListener('change', (e) => {
+      const g = mres[+el.dataset.g].res, l = g.lines[+el.dataset.i], k = el.dataset.k;
+      if (k === 'on') l.off = !el.checked;
+      else if (k === 'unit') l.unit = el.value.trim();
+      else {
+        l[k] = E.num(el.value);
+        if (l[k] != null && /^(Nhập giá|Thiếu giá|Thiếu tỷ giá)/.test(l.need) && l.price != null && (l.mode !== 'CVT' || g.rate)) l.need = '';
+      }
+      E.applyPct(g.lines); renderMulti();
+    }));
+    $('mrun').onclick = () => {
+      const groups = mres.map((g) => ({ label: g.shipper, customer: g.res.customer, rate: g.res.rate,
+        lines: g.res.lines.filter((l) => !l.off).map(({ baseRef, ...l }) => l), done: 0 })).filter((g) => g.lines.length);
+      krun = { groups, gi: 0, opl: null, phase: 'fob', multi: true };
+      nextGroup();
+    };
+    $('mstop').onclick = () => window.postMessage({ src: 'srfms-panel', cmd: 'stop' }, '*');
+  }
+  $('mcalc').onclick = mcalc;
 
   // =================== 📦 LÔ GOM HÀNG ===================
   let kres = null, khbls = [], kmanual = {}, ksheet = null, krun = null;
@@ -320,10 +408,13 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   }
   function sendGroup(g, keepOpen) {
     msg(`▶ ${g.label}: nhập ${g.lines.length - g.done} dòng...`);
-    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { customer: g.customer, rate: E.num($('k_rate').value), lines: g.lines.slice(g.done), keepOpen } }, '*');
+    const rate = g.rate != null ? g.rate : E.num($('k_rate').value);
+    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { customer: g.customer, rate, lines: g.lines.slice(g.done), keepOpen } }, '*');
   }
+  const keepOpenFor = (gi) => !!krun.opl || gi < krun.groups.length - 1; // còn khách sau → giữ form mở (bấm New)
   function nextGroup() {
-    if (krun.phase === 'fob' && krun.gi < krun.groups.length) return sendGroup(krun.groups[krun.gi], true);
+    if (krun.phase === 'fob' && krun.gi < krun.groups.length) return sendGroup(krun.groups[krun.gi], keepOpenFor(krun.gi));
+    if (!krun.opl) { msg(`✅ Xong cả luồng: ${krun.groups.map((g) => g.label + ' ' + g.lines.length + ' dòng').join(' · ')}. Bạn tự Create Accounts từng khách.`); krun = null; return; }
     krun.phase = 'ask';
     const o = krun.opl.lines[0];
     ask(`Đã xong hết shipper FOB. Nhập dòng OCEAN FREIGHT ${o.ar ? 'AR thu' : 'AP trả'} OPLTXG = USD ${fmt(o.price)} luôn không?`, [
@@ -343,7 +434,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       g.done += g.doneNow || 0; g.doneNow = 0;
       const k = krun;
       ask(`${m.text}\n(${g.label}: đã lưu ${g.done}/${g.lines.length} dòng)`, [
-        ['▶ Chạy tiếp', () => { krun = k; sendGroup(g, k.phase !== 'opl'); }],
+        ['▶ Chạy tiếp', () => { krun = k; sendGroup(g, k.phase === 'opl' ? false : keepOpenFor(k.gi)); }],
         ['Dừng', () => { krun = null; msg('Đã dừng.'); }]]);
     }
     if (m.type === 'done' || m.type === 'saved') {} // đã xử lý
