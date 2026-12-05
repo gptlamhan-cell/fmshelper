@@ -18,7 +18,7 @@
 .hd{background:#bf1f1f;color:#fff;padding:8px 12px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
 .hd button{background:transparent;border:0;color:#fff;cursor:pointer;font-size:15px}
 .bd{padding:10px 12px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 8px}
 label{font-size:11px;color:#7a3a00;font-weight:600}
 input,select{width:100%;padding:5px;border:1px solid #e8a060;border-radius:5px;background:#fff}
 .btn{background:#e8701a;color:#fff;border:0;border-radius:6px;padding:7px 12px;font-weight:700;cursor:pointer;margin:8px 6px 0 0}
@@ -38,8 +38,9 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     <div class="grid">
       <div><label>Luồng / khách</label><select id="route"></select></div>
       <div><label>Shipper (nếu có)</label><select id="shipper"></select></div>
-      <div><label>Loại cont</label><select id="ct"><option value="40">40'HQ</option><option value="20">20'DC</option></select></div>
-      <div><label>Số cont</label><input id="cq" type="number" value="1" min="0"></div>
+      <div><label>Loại hàng</label><select id="scope"></select></div>
+      <div><label>Số 20'DC</label><input id="c20" type="number" value="0" min="0"></div>
+      <div><label>Số 40'HQ</label><input id="c40" type="number" value="1" min="0"></div>
       <div><label>Số bộ (SET)</label><input id="sets" type="number" value="1" min="1"></div>
       <div><label>CBM</label><input id="cbm" type="number" step="0.001" value="0"></div>
       <div><label>Số HBL</label><input id="hbl" type="number" value="1" min="1"></div>
@@ -67,6 +68,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
   function fillShippers() {
     const list = rules ? E.listShippers(rules, $('route').value) : [];
     $('shipper').innerHTML = '<option value="">(chung)</option>' + list.map((s) => `<option>${s}</option>`).join('');
+    const scopes = rules ? E.listScopes(rules, $('route').value) : [];
+    $('scope').innerHTML = scopes.length ? scopes.map((s) => `<option>${s}</option>`).join('') : '<option value="">(tất cả)</option>';
   }
 
   function render() {
@@ -84,7 +87,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
       </tr>`).join('');
     const t = result.totals;
     $('out').innerHTML = `
-      <div class="small" style="margin-top:8px">Fee Object: <b>${c.code} ${c.name}</b> · ${c.currency} · ${c.accType} · AR${result.rate ? ' · tỷ giá ' + fmt(result.rate) : ''}</div>
+      <div class="small" style="margin-top:8px">${$('scope').value ? 'Loại hàng: <b>' + $('scope').value + '</b> · ' : ''}Fee Object: <b>${c.code} ${c.name}</b> · ${c.currency} · ${c.accType} · AR${result.rate ? ' · tỷ giá ' + fmt(result.rate) : ''}</div>
       <table><tr><th></th><th>Phí</th><th>Đơn giá</th><th>Qty</th><th>Unit</th><th>VAT</th><th>Ghi chú</th></tr>${rows}</table>
       <div class="tot">Tổng chưa VAT: ${t.USD ? 'USD ' + fmt(t.USD) + ' ' : ''}${t.VND ? 'VND ' + fmt(t.VND) : ''}</div>
       <button class="btn red" id="run">▶ Chạy (tự Save từng dòng)</button>
@@ -120,8 +123,8 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     try {
       saved = new Set();
       result = E.calculate(rules, {
-        route: $('route').value, shipper: $('shipper').value, contType: $('ct').value,
-        contQty: $('cq').value, sets: $('sets').value, cbm: $('cbm').value, hbl: $('hbl').value, rate: $('rate').value,
+        route: $('route').value, shipper: $('shipper').value, scope: $('scope').value,
+        c20: $('c20').value, c40: $('c40').value, sets: $('sets').value, cbm: $('cbm').value, hbl: $('hbl').value, rate: $('rate').value,
       });
       msg(''); render();
     } catch (e) { msg('❌ ' + e.message); }

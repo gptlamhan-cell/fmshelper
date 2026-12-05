@@ -30,10 +30,20 @@
     return [...set];
   }
 
+  // Danh sách loại hàng (phạm vi dịch vụ) của 1 luồng, lấy từ cột loai_hang
+  const splitScopes = (v) => String(v || '').split(';').map(up).filter(Boolean);
+  function listScopes(rules, routeId) {
+    const set = new Set();
+    (rules.BIEU_GIA || []).forEach((r) => {
+      if (up(r.ma_luong) === up(routeId)) splitScopes(r.loai_hang).forEach((x) => set.add(x));
+    });
+    return [...set];
+  }
+
   /**
    * input = {
    *   route: 'SJS', shipper: '' (tuỳ chọn),
-   *   contType: '20' | '40', contQty: 1, sets: 1, cbm: 0, rt: 0, hbl: 1,
+   *   scope: 'FULL CƯỚC' (loại hàng), c20: 0, c40: 1 (số cont mỗi loại), sets: 1, cbm: 0, rt: 0, hbl: 1,
    *   rate: 25990 (tỷ giá bán VCB, cần khi thu VND mà giá USD)
    * }
    */
@@ -46,8 +56,8 @@
     const custCur = up(cust.tien_te) || (custType === 'NN' ? 'USD' : 'VND');
     const accType = cust.acc_type || (custType === 'NN' ? 'Foreign Bill' : 'Freight Invoice');
     const shipper = up(input.shipper);
-    const contType = String(input.contType || '40');
-    const contQty = num(input.contQty) || 0;
+    const c20 = num(input.c20) || 0, c40 = num(input.c40) || 0;
+    const scope = up(input.scope);
     const sets = num(input.sets) || 1;
     const cbm = num(input.cbm) || 0;
     const rt = num(input.rt) || cbm;
@@ -55,7 +65,8 @@
 
     // Lấy dòng luật: dòng chung (shipper trống) + dòng riêng shipper.
     // Nếu shipper có dòng riêng cùng mã phí thì dòng riêng thắng.
-    const all = (rules.BIEU_GIA || []).filter((r) => up(r.ma_luong) === routeId && r.ma_phi !== '' && r.ma_phi != null);
+    const all = (rules.BIEU_GIA || []).filter((r) => up(r.ma_luong) === routeId && r.ma_phi !== '' && r.ma_phi != null &&
+      (!scope || !splitScopes(r.loai_hang).length || splitScopes(r.loai_hang).includes(scope)));
     const specific = all.filter((r) => shipper && up(r.shipper) === shipper);
     const generic = all.filter((r) => !up(r.shipper));
     const codesSpecific = new Set(specific.map((r) => String(r.ma_phi)));
@@ -72,50 +83,41 @@
     for (const r of picked) {
       const basis = up(r.cach_tinh);
       const code = String(r.ma_phi).padStart(3, '0');
-      const line = {
-        code, name: feeName(code) || r.ten_phi || '', label: r.ten_phi || feeName(code),
-        basis, priceCur: up(r.tien_te_gia) || 'USD',
-        price: null, qty: null, unit: r.unit || '', vat: null, note: r.ghi_chu || '', need: '',
-      };
       const p20 = num(r.gia_20), p40 = num(r.gia_40), p = num(r.gia);
       const min = num(r.min) || 0;
-
-      if (basis === 'CONT') {
-        line.price = contType === '20' ? (p20 ?? p) : (p40 ?? p);
-        line.qty = contQty;
-        if (!line.unit) line.unit = contType === '20' ? "20'DC" : "40'HQ";
-      } else if (basis === 'SET') {
-        line.price = p; line.qty = sets; if (!line.unit) line.unit = 'SET';
-      } else if (basis === 'SHIPMENT') {
-        line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT';
-      } else if (basis === 'CBM') {
-        line.price = p; line.qty = round2(Math.max(cbm, min)); if (!line.unit) line.unit = 'CBM';
-      } else if (basis === 'RT') {
-        line.price = p; line.qty = round2(Math.max(rt, min)); if (!line.unit) line.unit = 'RT';
-      } else if (basis === 'HBL') {
-        line.price = p; line.qty = hbl; if (!line.unit) line.unit = 'SET';
-      } else if (basis === 'PCT') {
+      const vat = custType === 'VN' ? (num(r.vat) === null ? 8 : num(r.vat)) : null; // NN, EPE: không VAT
+      const base = () => ({
+        code, name: feeName(code) || r.ten_phi || '', label: r.ten_phi || feeName(code),
+        basis, priceCur: up(r.tien_te_gia) || 'USD',
+        price: null, qty: null, unit: r.unit || '', vat, note: r.ghi_chu || '', need: '',
+      });
+      const perCont = basis === 'CONT' || (basis === 'NHAP' && /^(CONT|20|40)/.test(up(r.unit)));
+      if (perCont) {
+        // Tách theo loại cont: mỗi loại có số lượng > 0 thành 1 dòng, Unit = 20'DC / 40'HQ
+        [['20', c20, p20], ['40', c40, p40]].forEach(([t, q, pp]) => {
+          if (!q) return;
+          const line = base();
+          line.price = pp ?? p; line.qty = q; line.unit = t === '20' ? "20'DC" : "40'HQ";
+          if (basis === 'NHAP') line.need = line.price == null ? 'Nhập giá tay' : '';
+          else if (line.price == null) line.need = 'Thiếu giá ' + line.unit + ' trong biểu giá';
+          lines.push(line);
+        });
+        continue;
+      }
+      const line = base();
+      if (basis === 'SET') { line.price = p; line.qty = sets; if (!line.unit) line.unit = 'SET'; }
+      else if (basis === 'SHIPMENT') { line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT'; }
+      else if (basis === 'CBM') { line.price = p; line.qty = round2(Math.max(cbm, min)); if (!line.unit) line.unit = 'CBM'; }
+      else if (basis === 'RT') { line.price = p; line.qty = round2(Math.max(rt, min)); if (!line.unit) line.unit = 'RT'; }
+      else if (basis === 'HBL') { line.price = p; line.qty = hbl; if (!line.unit) line.unit = 'SET'; }
+      else if (basis === 'PCT') {
         line.pct = p; line.pctOf = String(r.pct_cua || '').split(/[;,\s]+/).filter(Boolean).map((c) => c.padStart(3, '0'));
         line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT';
         pctRules.push(line);
-      } else if (basis === 'NHAP') {
-        line.price = p; line.qty = /CONT|20|40/.test(up(r.unit)) ? contQty : 1;
-        if (/^CONT$/.test(up(r.unit))) line.unit = contType === '20' ? "20'DC" : "40'HQ";
-        line.need = 'Nhập giá tay';
-      } else {
-        line.need = 'Cách tính lạ: ' + basis;
-      }
-
-      // VAT
-      if (custType === 'VN') {
-        const v = num(r.vat);
-        line.vat = v === null ? 8 : v;
-      } else line.vat = null; // NN và EPE: không VAT
-
-      if (basis !== 'PCT' && (line.price === null || line.price === undefined)) {
-        line.need = line.need || 'Thiếu giá trong biểu giá';
-      }
-      if (basis !== 'PCT' && (line.qty === 0)) continue; // không có cont/CBM → bỏ dòng
+      } else if (basis === 'NHAP') { line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT'; line.need = p == null ? 'Nhập giá tay' : ''; }
+      else line.need = 'Cách tính lạ: ' + (basis || '(trống)');
+      if (basis !== 'PCT' && line.price == null && !line.need) line.need = 'Thiếu giá trong biểu giá';
+      if (basis !== 'PCT' && line.qty === 0) continue;
       lines.push(line);
     }
 
@@ -155,7 +157,7 @@
     };
   }
 
-  const api = { calculate, listRoutes, listShippers, num };
+  const api = { calculate, listRoutes, listShippers, listScopes, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FmsEngine = api;
 })(typeof self !== 'undefined' ? self : this);
