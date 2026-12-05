@@ -60,20 +60,36 @@
     }
     return false;
   }
-  function clickText(text, onlyWin) {
-    const wins = onlyWin ? [onlyWin] : allWins();
-    for (const w of wins) {
-      try {
-        if (w.Ext) {
-          const b = w.Ext.ComponentQuery.query('button').find((b) => b.isVisible(true) && !b.disabled && String(b.text || '').trim() === text);
-          if (b) { b.el.dom.click(); return true; }
-        }
-        const el = [...w.document.querySelectorAll('a,span,div,button,td')]
-          .find((e) => e.children.length === 0 && e.textContent.trim() === text && e.offsetParent !== null);
-        if (el) { el.click(); return true; }
-      } catch (_) {}
+  // Tìm cửa sổ (dialog) chứa iframe /fees/new trong khung cha → chỉ bấm nút BÊN TRONG dialog đó
+  function dialogOf(w) {
+    const iframeEl = w.frameElement; const P = w.parent;
+    if (!iframeEl || !P || !P.Ext) return null;
+    return P.Ext.ComponentQuery.query('window').filter((c) => c.isVisible(true) && c.el && c.el.dom.contains(iframeEl)).pop() || null;
+  }
+  function clickIn(w, text) {
+    const hit = (b) => b.isVisible(true) && !b.disabled && String(b.text || '').trim() === text;
+    const dlg = dialogOf(w);
+    let b = dlg && dlg.query('button').find(hit);
+    if (!b && w.Ext) b = w.Ext.ComponentQuery.query('button').find(hit);
+    if (b) { b.el.dom.click(); return true; }
+    // dự phòng: phần tử chữ nằm trong dialog hoặc trong form
+    const roots = [dlg && dlg.el.dom, w.document.body].filter(Boolean);
+    for (const r of roots) {
+      const el = [...r.querySelectorAll('a,span,div,button,td')]
+        .find((e) => e.children.length === 0 && e.textContent.trim() === text && e.offsetParent !== null);
+      if (el) { el.click(); return true; }
     }
     return false;
+  }
+  const clickText = (text, w) => clickIn(w, text);
+  // Đếm số dòng trong lưới Fees (cửa sổ cha của dialog) để xác nhận Save thật sự thêm dòng
+  function feeRowCount(w) {
+    try {
+      const P = w.parent; const dlg = dialogOf(w);
+      const grids = P.Ext.ComponentQuery.query('gridpanel').filter((g) => g.isVisible(true) && !(dlg && dlg.el.dom.contains(g.el.dom)));
+      const g = grids.find((g) => g.getColumns && g.getColumns().some((c) => /Fee Name/i.test(c.text || ''))) || grids[0];
+      return g ? g.getStore().getCount() : -1;
+    } catch (_) { return -1; }
   }
   function errorBox() {
     for (const w of allWins()) {
@@ -136,19 +152,37 @@
       const l = lines[i];
       say('progress', { i, n: lines.length, text: 'Đang điền ' + l.code + ' ' + (l.name || '') });
       w = await waitNewFee();
+      // An toàn: form phải TRỐNG phí (là dòng mới), nếu không sẽ ghi đè dòng vừa lưu
+      if (String(field(w, 'fee_type_id').getRawValue() || '').trim())
+        throw new Error('Form không phải dòng mới (đang có phí ' + field(w, 'fee_type_id').getRawValue() + '). Dừng để tránh ghi đè.');
       if (i > 0 && !(await ensureFeeObject(w, customer))) throw new Error('Mất Fee Object ở dòng ' + (i + 1));
       await fillLine(w, l, customer, rate);
-      if (!clickText('Save')) throw new Error('Không thấy nút Save');
-      await sleep(2000);
-      const err = errorBox();
-      if (err) throw new Error('FMS báo: ' + err.slice(0, 150) + ' (dòng ' + l.code + ')');
-      say('saved', { i, code: l.code });
+      const before = feeRowCount(w);
+      if (!clickText('Save', w)) throw new Error('Không thấy nút Save trong form New fee');
+      // Chờ lưới Fees tăng thêm 1 dòng (tối đa 8 giây)
+      let after = before, t0 = Date.now();
+      while (Date.now() - t0 < 8000) {
+        await sleep(400);
+        const err = errorBox();
+        if (err) throw new Error('FMS báo: ' + err.slice(0, 150) + ' (dòng ' + l.code + ')');
+        after = feeRowCount(w);
+        if (before >= 0 && after > before) break;
+      }
+      say('saved', { i, code: l.code, unsure: !(before >= 0 && after > before) });
       if (i < lines.length - 1) {
-        if (!clickText('New')) throw new Error('Không thấy nút New');
-        await sleep(2000);
+        if (!clickText('New', w)) throw new Error('Không thấy nút New trong form New fee');
+        // Chờ form mới (ô phí trống)
+        let ok = false; t0 = Date.now();
+        while (Date.now() - t0 < 10000) {
+          await sleep(500);
+          const w2 = newFeeWin();
+          try { if (w2 && w2.document.readyState === 'complete' && !String(field(w2, 'fee_type_id').getRawValue() || '').trim()) { ok = true; break; } } catch (_) {}
+        }
+        if (!ok) throw new Error('Bấm New nhưng form không trống – dừng để tránh ghi đè');
       }
     }
-    clickText('Close');
+    w = newFeeWin();
+    if (w) clickText('Close', w);
     say('done', { text: '✅ Đã nhập ' + lines.length + '/' + lines.length + ' dòng. Bạn tự Create Accounts.' });
   }
 
