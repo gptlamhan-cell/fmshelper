@@ -42,24 +42,34 @@
     ['select', 'change', 'blur'].forEach((e) => { try { f.fireEvent(e, f, v); } catch (_) {} });
   }
   // Mở bảng tra của ô (Fee Name / Fee Object), tìm dòng khớp rồi double-click chọn
+  // Mở bảng tra, CHỜ dữ liệu tải xong (tối đa ~12 giây, thử mở lại 1 lần), rồi double-click dòng khớp
   async function pickFromGrid(w, f, match) {
-    if (!f.openGrid) return false;
-    f.openGrid();
-    await sleep(2200);
-    const grids = w.Ext.ComponentQuery.query('gridpanel').filter((g) => g.isVisible(true)).reverse();
-    for (const g of grids) {
-      const st = g.getStore(); const idx = st.findBy(match);
-      if (idx < 0) continue;
-      const rec = st.getAt(idx);
-      if (g.ensureVisible) g.ensureVisible(rec);
-      await sleep(200);
-      const view = g.getView(); const tr = view.getNode(rec); const td = tr && tr.querySelector('td');
-      g.fireEvent('celldblclick', view, td, 0, rec, tr, idx);
-      await sleep(500);
-      return true;
+    if (!f || !f.openGrid) return false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { f.openGrid(); } catch (_) {}
+      const t0 = Date.now();
+      while (Date.now() - t0 < 6000) {
+        await sleep(400);
+        let grids = [];
+        try { grids = w.Ext.ComponentQuery.query('gridpanel').filter((g) => g.isVisible(true)).reverse(); } catch (_) {}
+        for (const g of grids) {
+          const st = g.getStore();
+          if (!st || st.isLoading() || !st.getCount()) continue;
+          const idx = st.findBy(match);
+          if (idx < 0) continue;
+          const rec = st.getAt(idx);
+          if (g.ensureVisible) g.ensureVisible(rec);
+          await sleep(250);
+          const view = g.getView(); const tr = view.getNode(rec); const td = tr && tr.querySelector('td');
+          g.fireEvent('celldblclick', view, td, 0, rec, tr, idx);
+          await sleep(600);
+          return true;
+        }
+      }
     }
     return false;
   }
+
   // Tìm cửa sổ (dialog) chứa iframe /fees/new trong khung cha → chỉ bấm nút BÊN TRONG dialog đó
   function dialogOf(w) {
     const iframeEl = w.frameElement; const P = w.parent;
@@ -117,8 +127,10 @@
     setVal(w, 'credit_debit_type', 1); // AR
 
     const ft = field(w, 'fee_type_id');
-    const got = await pickFromGrid(w, ft, (r) => String(r.data.no).padStart(3, '0') === line.code);
-    if (!got || !String(ft.getRawValue()).startsWith(line.code)) throw new Error('Không chọn được phí ' + line.code);
+    const m = (r) => String(r.data.no).padStart(3, '0') === line.code;
+    let got = await pickFromGrid(w, ft, m);
+    if (!got || !String(ft.getRawValue()).startsWith(line.code)) { await sleep(1000); got = await pickFromGrid(w, ft, m); }
+    if (!got || !String(ft.getRawValue()).startsWith(line.code)) throw new Error('Không chọn được phí ' + line.code + ' – bấm Chạy để thử tiếp');
 
     if (line.mode === 'CVT') {
       setVal(w, 'original_usd_unit_price', line.price);
@@ -152,6 +164,7 @@
       const l = lines[i];
       say('progress', { i, n: lines.length, text: 'Đang điền ' + l.code + ' ' + (l.name || '') });
       w = await waitNewFee();
+      if (i > 0) await sleep(1200); // form mới vừa tải: chờ ExtJS sẵn sàng
       // An toàn: form phải TRỐNG phí (là dòng mới), nếu không sẽ ghi đè dòng vừa lưu
       if (String(field(w, 'fee_type_id').getRawValue() || '').trim())
         throw new Error('Form không phải dòng mới (đang có phí ' + field(w, 'fee_type_id').getRawValue() + '). Dừng để tránh ghi đè.');
