@@ -146,7 +146,7 @@ tr.need td{background:#ffe1e1}tr.ok td{background:#e4f7e4}
     const m = e.data;
     if (!m || m.src !== 'srfms-filler') return;
     if (m.type === 'progress') msg(`(${m.i + 1}/${m.n}) ${m.text}`);
-    if (m.type === 'saved') { saved.add(runIdx[m.i]); render(); if (m.unsure) msg('(' + (m.i + 1) + ') Đã bấm Save ' + m.code + ' – lưới chưa cập nhật, nhớ kiểm tra lại cuối job.'); }
+    if (m.type === 'saved') { saved.add(runIdx[m.i]); render(); msg(`(${m.i + 1}) ✔ ${m.code} – ${m.sec}s (${m.how})`); if (m.unsure) msg('(' + (m.i + 1) + ') Đã bấm Save ' + m.code + ' – lưới chưa cập nhật, nhớ kiểm tra lại cuối job.'); }
     if (m.type === 'need') { msg(m.text); $('run').textContent = '▶ Tiếp tục'; }
     if (m.type === 'error' || m.type === 'done') { msg(m.text); render(); }
   });
