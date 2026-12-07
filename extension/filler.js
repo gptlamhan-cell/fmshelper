@@ -299,42 +299,62 @@
     throw new Error('Không chọn được phí ' + code + ' ở dòng ' + (i + 1));
   }
   const num0 = (f) => Number(f && f.getValue()) || 0;
-  async function cvtRow(w, i, line, rate) {
-    setF(rf(w, i, 'original_usd_unit_price'), line.price);
-    setF(rf(w, i, 'original_usd_unit'), line.qty);
-    const rt = rf(w, i, 'original_usd_exchange_rate'); setF(rt, rate);
-    const up = rf(w, i, 'unit_price');
-    if (await until(() => num0(up) > 0, 400)) return 'FMS';
-    // thử nút/trigger "cvt" của ô tỷ giá dòng đó
-    try { Object.values(rt.getTriggers ? rt.getTriggers() : {}).forEach((t) => t.el && t.el.dom.click()); } catch (_) {}
-    if (await until(() => num0(up) > 0, 600)) return 'FMS';
-    // dự phòng: tự quy đổi đúng công thức cvt (USD × tỷ giá, làm tròn VND), Qty giữ theo USD Qty
-    setF(up, Math.round(line.price * rate)); setF(rf(w, i, 'unit'), line.qty);
-    return 'tự tính';
-  }
-  async function fillRow(w, i, line, cust, rate) {
-    // Fee Object: dòng 0 chọn qua bảng tra (hoặc lấy từ ô Fee Object chung), dòng sau chép từ dòng 0
-    const fo = rf(w, i, 'fee_object_id');
-    if (!rawOf(fo)) {
-      if (i > 0 && copyPick(rf(w, 0, 'fee_object_id'), fo)) {} else if (!(await pickObj(w, fo, cust))) throw new Error('Không chọn được Fee Object ở dòng ' + (i + 1));
-    }
+  // BƯỚC A – điền từng dòng (CHƯA điền Fee Object, CHƯA điền tỷ giá)
+  async function fillRow(w, i, line, cust) {
     const how = await pickFeeRow(w, i, line.code);
     setF(rf(w, i, 'currency_type'), cust.currency === 'USD' ? 1 : 7);
     setF(rf(w, i, 'credit_debit_type'), line.ar === false ? 0 : 1);
     setF(rf(w, i, 'account_type'), cust.accType === 'Foreign Bill' ? 1 : cust.accType === 'Domestic Bill' ? 2 : 0);
-    let conv = '';
-    if (line.mode === 'CVT') conv = await cvtRow(w, i, line, rate);
+    if (line.mode === 'CVT') { setF(rf(w, i, 'original_usd_unit_price'), line.price); setF(rf(w, i, 'original_usd_unit'), line.qty); }
     else { setF(rf(w, i, 'unit_price'), line.price); setF(rf(w, i, 'unit'), line.qty); }
     setF(rf(w, i, 'unit_desc'), line.unit);
-    const vr = rf(w, i, 'vat_tax_rate'), va = rf(w, i, 'vat_tax_amount');
-    if (line.vat > 0) {
-      setF(vr, line.vat);
-      if (!(await until(() => num0(va) > 0, 300))) {
-        const amt = num0(rf(w, i, 'unit_price')) * num0(rf(w, i, 'unit')) * line.vat / 100;
-        setF(va, cust.currency === 'USD' ? Math.round(amt * 100) / 100 : Math.round(amt));
-      }
+    if (line.vat > 0) setF(rf(w, i, 'vat_tax_rate'), line.vat);
+    return how;
+  }
+  // BƯỚC B – tỷ giá USD CHUNG (góc trên bên phải) → FMS quy đổi các dòng USD sang VND
+  async function applyTopRate(w, chunk, rate) {
+    const cvtRows = chunk.map((l, i) => (l.mode === 'CVT' ? i : -1)).filter((i) => i >= 0);
+    if (!cvtRows.length) return [];
+    const top = fieldByName(w, 'original_usd_exchange_rate');
+    if (!top) throw new Error('Không thấy ô tỷ giá USD chung');
+    setF(top, rate);
+    const allDone = () => cvtRows.every((i) => num0(rf(w, i, 'unit_price')) > 0);
+    if (await until(allDone, 600)) return [];
+    try { Object.values(top.getTriggers ? top.getTriggers() : {}).forEach((t) => t.el && t.el.dom.click()); } catch (_) {}
+    if (await until(allDone, 900)) return [];
+    // dự phòng: dòng nào FMS chưa đổi thì tự quy đổi đúng công thức cvt
+    const self = [];
+    cvtRows.forEach((i) => {
+      if (num0(rf(w, i, 'unit_price')) > 0) return;
+      const l = chunk[i];
+      setF(rf(w, i, 'unit_price'), Math.round(l.price * rate)); setF(rf(w, i, 'unit'), l.qty);
+      self.push(l.code);
+    });
+    return self;
+  }
+  // BƯỚC C – Fee Object CHUNG (góc trên) SAU CÙNG → FMS điền xuống tất cả các dòng
+  async function applyTopObject(w, chunk, cust) {
+    const okRow = (i) => { const v = rawOf(rf(w, i, 'fee_object_id')).toUpperCase(); return v && (v.includes(String(cust.code).toUpperCase()) || v.includes(String(cust.keyword).toUpperCase())); };
+    const allOk = () => chunk.every((_, i) => okRow(i));
+    const top = fieldByName(w, 'fee_object_id');
+    if (top && !(await pickObj(w, top, cust))) throw new Error('Không chọn được Fee Object chung');
+    if (await until(allOk, 1500)) return;
+    // dự phòng: dòng nào chưa nhận thì chép từ ô chung, không được thì chọn qua bảng tra
+    for (let i = 0; i < chunk.length; i++) {
+      if (okRow(i)) continue;
+      const f = rf(w, i, 'fee_object_id');
+      if (!(top && copyPick(top, f)) && !(await pickObj(w, f, cust))) throw new Error('Không chọn được Fee Object ở dòng ' + (i + 1));
     }
-    return { how, conv };
+  }
+  // VAT Amount: nếu FMS không tự tính thì tính như nút calc (sau khi đã có giá VND)
+  async function fixVat(w, chunk, cust) {
+    for (let i = 0; i < chunk.length; i++) {
+      const l = chunk[i]; if (!(l.vat > 0)) continue;
+      const va = rf(w, i, 'vat_tax_amount');
+      if (await until(() => num0(va) > 0, 200)) continue;
+      const amt = num0(rf(w, i, 'unit_price')) * num0(rf(w, i, 'unit')) * l.vat / 100;
+      setF(va, cust.currency === 'USD' ? Math.round(amt * 100) / 100 : Math.round(amt));
+    }
   }
   // Kiểm tra từng dòng trước khi Save; sai là KHÔNG Save
   function verifyRows(w, chunk, cust) {
@@ -356,15 +376,19 @@
     for (let s = 0; s < lines.length; s += BATCH_ROWS) {
       const chunk = lines.slice(s, s + BATCH_ROWS);
       let w = await openQuickNew();
-      // Ô Fee Object chung phía trên (nếu FMS tự điền xuống các dòng thì càng nhanh)
-      const top = fieldByName(w, 'fee_object_id');
-      if (top && !rawOf(top)) await pickObj(w, top, customer);
+      // A. điền các dòng phí trước
       for (let i = 0; i < chunk.length; i++) {
         if (stopFlag) { say('error', { text: 'Đã dừng (chưa Save đợt này)' }); return; }
         say('progress', { i: s + i, n: lines.length, text: '⚡ Điền ' + chunk[i].code + ' ' + (chunk[i].name || '') });
-        const r = await fillRow(w, i, chunk[i], customer, rate);
-        if (r.conv === 'tự tính') notes.push(chunk[i].code + ' (VND tự quy đổi)');
+        await fillRow(w, i, chunk[i], customer);
       }
+      // B. tỷ giá USD chung (góc trên bên phải)
+      say('progress', { i: s, n: lines.length, text: '⚡ Điền tỷ giá chung ' + rate });
+      (await applyTopRate(w, chunk, rate)).forEach((c) => notes.push(c + ' (VND tự quy đổi)'));
+      // C. Fee Object chung (góc trên) – SAU CÙNG để FMS điền xuống mọi dòng
+      say('progress', { i: s, n: lines.length, text: '⚡ Điền Fee Object chung ' + customer.code });
+      await applyTopObject(w, chunk, customer);
+      await fixVat(w, chunk, customer);
       const errs = verifyRows(w, chunk, customer);
       if (errs.length) { say('error', { text: '❌ Chưa Save vì:\n• ' + errs.join('\n• ') + '\nBạn sửa tay trong Quick New rồi tự bấm Save.' }); return; }
       if (!clickIn(w, 'Save')) throw new Error('Không thấy nút Save trong Quick New');

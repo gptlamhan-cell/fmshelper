@@ -18,6 +18,8 @@ const fields = [mkField('fee_group_id','mt'), mkField('fee_object_id','mt'), mkF
 for (let i = 0; i < 5; i++) for (const [n, k] of [['fee_object_id','mt'],['fee_type_id','mt'],['unit_price'],['currency_type'],['unit'],['fee_amount'],['vat_tax_rate'],['vat_tax_amount'],['wt_tax_rate'],['wt_tax_amount'],['original_usd_unit_price'],['original_usd_unit'],['original_usd_fee_amount'],['original_usd_exchange_rate'],['credit_debit_type'],['account_type'],['unit_desc']])
   fields.push(mkField('[sub_attributes][' + i + ']' + n, k));
 const F = (n) => fields.find((f) => f.name === n);
+// FMS thật: nhập tỷ giá chung → quy đổi các dòng có USD Price
+F('original_usd_exchange_rate').fireEvent = function (ev) { if (ev !== 'blur') return; for (let i = 0; i < 5; i++) { const up = F('[sub_attributes][' + i + ']original_usd_unit_price').v; if (up) { F('[sub_attributes][' + i + ']unit_price').v = Math.round(up * this.v); F('[sub_attributes][' + i + ']unit').v = F('[sub_attributes][' + i + ']original_usd_unit').v; } } };
 fields.filter(f=>/credit_debit_type$/.test(f.name)).forEach(f=>f.v=0); // mặc định AP như FMS
 const btn = (text, fn) => ({ text, disabled: false, isVisible: () => true, el: { dom: { click: fn } } });
 const buttons = [btn('Save', () => setTimeout(() => {
@@ -31,7 +33,10 @@ function grid() {
   const recs = data.map((d) => ({ data: d }));
   return [{ isVisible: () => true, getStore: () => ({ isLoading: () => false, getCount: () => recs.length, findBy: (fn) => recs.findIndex(fn), getAt: (i) => recs[i], each: (fn) => recs.forEach(fn) }),
     ensureVisible() {}, getView: () => ({ getNode: () => ({ querySelector: () => ({}) }) }),
-    fireEvent: (ev, v, td, c, rec) => { field.v = rec.data.id; field.raw = rec.data.label; openGrid = null; } }];
+    fireEvent: (ev, v, td, c, rec) => { field.v = rec.data.id; field.raw = rec.data.label; openGrid = null;
+      // FMS thật: chọn Fee Object chung → điền xuống các dòng ĐÃ có phí
+      if (field.name === 'fee_object_id') for (let i = 0; i < 5; i++) if (F('[sub_attributes][' + i + ']fee_type_id').raw) { const t = F('[sub_attributes][' + i + ']fee_object_id'); t.v = field.v; t.raw = field.raw; }
+    } }];
 }
 w.Ext = { isReady: true, ComponentQuery: { query: (s) => s === 'field' ? fields : s === 'button' ? buttons : s === 'gridpanel' ? grid() : s.startsWith('[name=') ? fields.filter(f => f.name === s.slice(6, -1)) : [] } };
 w.eval(fs.readFileSync('extension/filler.js', 'utf8'));
