@@ -444,31 +444,38 @@
     try { f.suspendEvents(false); f.setValue(v); } finally { try { f.resumeEvents(); } catch (_) {} } // không để FMS tính lại đè lên
     const inp = f.inputEl && f.inputEl.dom; if (inp && Number(inp.value.replace(/,/g, '')) !== v) try { f.setRawValue(f.valueToRaw ? f.valueToRaw(v) : String(v)); } catch (_) {}
   }
+  // Quy tắc làm tròn (cách B): Unit Price VND làm tròn đồng → Thành tiền = làm tròn (Unit Price × Qty) → VAT = làm tròn (Thành tiền × VAT%)
+  // làm tròn đến đồng, khử sai số dấu phẩy động (vd 294986.49999999 → 294987 như phép tính tay)
+  const r0 = (n) => Math.round(Number(Number(n).toPrecision(12)));
   function expected(line, cust, rate) {
     const q = q2(line.qty);
-    if (cust.currency === 'USD') { const a = Math.round(line.price * q * 100) / 100; return { amt: a, vat: 0 }; }
-    const a = Math.round(line.mode === 'CVT' ? line.price * q * rate : line.price * q);
-    return { amt: a, vat: line.vat > 0 ? Math.round(a * line.vat / 100) : 0 };
+    if (cust.currency === 'USD') { const a = q2(Number((line.price * q).toPrecision(12))); return { up: null, amt: a, vat: 0 }; }
+    const up = r0(line.mode === 'CVT' ? line.price * rate : line.price);
+    const a = r0(up * q);
+    return { up, amt: a, vat: line.vat > 0 ? r0(a * line.vat / 100) : 0 };
   }
   async function roundRows(w, slots, cust, rate) {
     const changed = [];
+    const fieldsOf = (i) => ({ fu: rf(w, i, 'unit_price'), fa: rf(w, i, 'fee_amount'), fv: rf(w, i, 'vat_tax_amount') });
     slots.forEach((l, i) => {
       if (!l) return;
-      const e = expected(l, cust, rate);
-      const fa = rf(w, i, 'fee_amount'), fv = rf(w, i, 'vat_tax_amount');
-      const a0 = num0(fa), v0 = num0(fv);
-      if (a0 !== e.amt) quietSet(fa, e.amt);
-      if (l.vat > 0 && v0 !== e.vat) quietSet(fv, e.vat);
-      if (a0 !== e.amt || (l.vat > 0 && v0 !== e.vat)) changed.push(`${l.code}: ${fmtN(a0)}→${fmtN(e.amt)}` + (l.vat > 0 && v0 !== e.vat ? ` · VAT ${fmtN(v0)}→${fmtN(e.vat)}` : ''));
+      const e = expected(l, cust, rate), { fu, fa, fv } = fieldsOf(i);
+      const u0 = num0(fu), a0 = num0(fa), v0 = num0(fv);
+      const part = [];
+      if (e.up != null && u0 !== e.up) { quietSet(fu, e.up); part.push(`giá ${fmtN(u0)}→${fmtN(e.up)}`); }
+      if (a0 !== e.amt) { quietSet(fa, e.amt); part.push(`tiền ${fmtN(a0)}→${fmtN(e.amt)}`); }
+      if (l.vat > 0 && v0 !== e.vat) { quietSet(fv, e.vat); part.push(`VAT ${fmtN(v0)}→${fmtN(e.vat)}`); }
+      if (part.length) changed.push(l.code + ': ' + part.join(' · '));
     });
     await sleep(300);
     // đọc lại: FMS có tự tính đè lên không?
     const bad = [];
     slots.forEach((l, i) => {
       if (!l) return;
-      const e = expected(l, cust, rate);
-      if (num0(rf(w, i, 'fee_amount')) !== e.amt) bad.push(`${l.code} Amount ${fmtN(num0(rf(w, i, 'fee_amount')))} ≠ ${fmtN(e.amt)}`);
-      if (l.vat > 0 && num0(rf(w, i, 'vat_tax_amount')) !== e.vat) bad.push(`${l.code} VAT ${fmtN(num0(rf(w, i, 'vat_tax_amount')))} ≠ ${fmtN(e.vat)}`);
+      const e = expected(l, cust, rate), { fu, fa, fv } = fieldsOf(i);
+      if (e.up != null && num0(fu) !== e.up) bad.push(`${l.code} Unit Price ${fmtN(num0(fu))} ≠ ${fmtN(e.up)}`);
+      if (num0(fa) !== e.amt) bad.push(`${l.code} Amount ${fmtN(num0(fa))} ≠ ${fmtN(e.amt)}`);
+      if (l.vat > 0 && num0(fv) !== e.vat) bad.push(`${l.code} VAT ${fmtN(num0(fv))} ≠ ${fmtN(e.vat)}`);
     });
     if (bad.length) throw new Error('FMS ghi đè số đã làm tròn – chưa Save:\n• ' + bad.join('\n• '));
     return changed;

@@ -77,7 +77,7 @@ function buildCost_(d) {
   let sh = ss.getSheetByName(d.name);
   if (sh && !d.overwrite) return { ok: false, exists: true, error: 'Sheet "' + d.name + '" đã có' };
   if (sh) ss.deleteSheet(sh);
-  sh = ss.insertSheet(d.name);
+  sh = ss.insertSheet(d.name, ss.getSheets().length); // luôn tạo ở CUỐI file
 
   const RED = '#bf1f1f', ORANGE = '#f9bf73', LY = '#fff7d1', DY = '#ffd94d';
   const money = '#,##0.00';

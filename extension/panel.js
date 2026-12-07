@@ -161,7 +161,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     result.lines.forEach((l) => {
       if (l.off || l.price == null || l.qty == null) return;
       if (l.mode === 'USD') t.USD += l.price * l.qty;
-      else if (l.mode === 'CVT') t.VND += Math.round(l.price * Number(Math.round(Number(l.qty) + 'e2') + 'e-2') * result.rate);
+      else if (l.mode === 'CVT') t.VND += Math.round(Math.round(Number((l.price * result.rate).toPrecision(12))) * Number(Math.round(Number(l.qty) + 'e2') + 'e-2'));
       else t.VND += l.price * l.qty;
     });
     result.totals = t;
@@ -245,7 +245,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     r.lines.forEach((l) => {
       if (l.off || l.price == null || l.qty == null) return;
       if (l.mode === 'USD') t.USD += l.price * l.qty;
-      else if (l.mode === 'CVT') t.VND += Math.round(l.price * Number(Math.round(Number(l.qty) + 'e2') + 'e-2') * r.rate);
+      else if (l.mode === 'CVT') t.VND += Math.round(Math.round(Number((l.price * r.rate).toPrecision(12))) * Number(Math.round(Number(l.qty) + 'e2') + 'e-2'));
       else t.VND += l.price * l.qty;
     });
     return t;

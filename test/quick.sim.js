@@ -73,6 +73,6 @@ const t0 = Date.now();
   saved.forEach((r) => console.log(JSON.stringify(r)));
   const tot = saved.reduce((s, r) => s + r[2], 0);
   console.log('Số lần Save:', globalThis.R);
-  console.log('Tổng VND chưa VAT:', tot, tot === 41156564 ? '✓ khớp' : '✗ cần 41156564');
-  if (saved.length !== 7 || tot !== 41156564 || saved.some(r => r[4] !== 1)) process.exit(1);
+  console.log('Tổng VND chưa VAT:', tot, tot === 41156566 ? '✓ khớp' : '✗ cần 41156566');
+  if (saved.length !== 7 || tot !== 41156566 || saved.some(r => r[4] !== 1)) process.exit(1);
 })();

@@ -180,7 +180,7 @@
     for (const l of lines) {
       if (l.price == null) continue;
       if (l.mode === 'USD') totals.USD += l.price * l.qty;
-      else if (l.mode === 'CVT') totals.VND += Math.round(l.price * Number(Math.round(Number(l.qty) + 'e2') + 'e-2') * num(input.rate));
+      else if (l.mode === 'CVT') totals.VND += Math.round(Math.round(Number((l.price * num(input.rate)).toPrecision(12))) * Number(Math.round(Number(l.qty) + 'e2') + 'e-2'));
       else totals.VND += l.price * l.qty;
     }
 
