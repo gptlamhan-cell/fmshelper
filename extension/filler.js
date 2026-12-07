@@ -348,6 +348,7 @@
     setF(rf(w, i, 'currency_type'), cust.currency === 'USD' ? 1 : 7);
     setF(rf(w, i, 'credit_debit_type'), line.ar === false ? 0 : 1);
     setF(rf(w, i, 'account_type'), cust.accType === 'Foreign Bill' ? 1 : cust.accType === 'Domestic Bill' ? 2 : 0);
+    setF(rf(w, i, 'vat_tax_amount'), ''); // xoá VAT cũ của template TRƯỚC khi điền giá (FMS sẽ tự tính lại)
     if (line.mode === 'CVT') {
       setF(rf(w, i, 'unit_price'), ''); setF(rf(w, i, 'unit'), '');
       setF(rf(w, i, 'original_usd_unit_price'), line.price); setF(rf(w, i, 'original_usd_unit'), line.qty);
@@ -356,7 +357,7 @@
       setF(rf(w, i, 'unit_price'), line.price); setF(rf(w, i, 'unit'), line.qty);
     }
     setF(rf(w, i, 'unit_desc'), line.unit);
-    setF(rf(w, i, 'vat_tax_rate'), line.vat > 0 ? line.vat : ''); setF(rf(w, i, 'vat_tax_amount'), '');
+    setF(rf(w, i, 'vat_tax_rate'), line.vat > 0 ? line.vat : '');
     return how;
   }
   // BƯỚC B – tỷ giá USD CHUNG (góc trên bên phải) → FMS quy đổi các dòng USD sang VND
@@ -379,34 +380,37 @@
     const W = el.ownerDocument.defaultView;
     ['mousedown', 'mouseup', 'click'].forEach((t) => el.dispatchEvent(new W.MouseEvent(t, { bubbles: true, cancelable: true, view: W })));
   }
-  // BƯỚC B – tỷ giá USD CHUNG (góc trên bên phải) + cvt chung → FMS quy đổi mọi dòng USD
+  // BƯỚC B – gõ tỷ giá vào ô tỷ giá CHUNG rồi bấm cvt chung 1 lần → FMS tự điền VND, VAT, tổng cho mọi dòng
+  function findTopCvt(w, top) {
+    // 1) nút ExtJS tên "cvt"
+    const b = w.Ext.ComponentQuery.query('button').find((x) => x.isVisible(true) && /^cvt$/i.test(String(x.text || '').trim()));
+    if (b) return { el: (b.btnEl || b.el).dom, kind: 'nút cvt' };
+    // 2) phần tử chữ "cvt" nằm trên hàng tiêu đề (cao hơn dòng phí đầu tiên) – nút cvt chung, không phải cvt từng dòng
+    const row0 = rf(w, 0, 'unit_price'); const y0 = row0 && row0.el ? row0.el.dom.getBoundingClientRect().top : 1e9;
+    const cands = [...w.document.querySelectorAll('a,span,div,button,label,td')]
+      .filter((e) => e.children.length === 0 && /^cvt$/i.test(e.textContent.trim()) && e.offsetParent !== null && e.getBoundingClientRect().top < y0 - 5);
+    if (cands.length) return { el: cands[0], kind: 'chữ cvt' };
+    // 3) nút gắn trong ô tỷ giá chung (trigger)
+    try { const t = Object.values(top.getTriggers ? top.getTriggers() : {}).find((t) => t.el && t.el.dom.offsetParent !== null); if (t) return { el: t.el.dom, kind: 'trigger cvt' }; } catch (_) {}
+    return null;
+  }
   async function applyTopRate(w, slots, rate) {
     const cvtRows = slots.map((l, i) => (l && l.mode === 'CVT' ? i : -1)).filter((i) => i >= 0);
-    if (!cvtRows.length) return { self: [], how: '' };
+    if (!cvtRows.length) return { how: '' };
     const top = fieldByName(w, 'original_usd_exchange_rate');
     if (!top) throw new Error('Không thấy ô tỷ giá USD chung');
     const allDone = () => cvtRows.every((i) => num0(rf(w, i, 'unit_price')) > 0);
-    await typeEnter(top, rate);                                   // 1) nhập + Enter
-    if (await until(allDone, 500)) return { self: [], how: 'Enter' };
-    const inp = top.inputEl && top.inputEl.dom;
-    if (inp) { inp.blur(); try { top.fireEvent('blur', top); } catch (_) {} } // 2) rời ô
-    if (await until(allDone, 500)) return { self: [], how: 'rời ô' };
-    try { Object.values(top.getTriggers ? top.getTriggers() : {}).forEach((t) => clickEl(t.el && t.el.dom)); } catch (_) {} // 3) nút cvt (trigger)
-    if (await until(allDone, 500)) return { self: [], how: 'nút cvt' };
-    // 4) chữ "cvt" nằm cạnh/ trong ô tỷ giá chung
-    const box = top.el && top.el.dom;
-    const near = box && [...(box.parentElement || box).querySelectorAll('*')].find((e) => e.children.length === 0 && /^cvt$/i.test(e.textContent.trim()));
-    clickEl(near);
-    if (await until(allDone, 500)) return { self: [], how: 'chữ cvt' };
-    // dự phòng cuối: tự quy đổi đúng công thức cvt
-    const self = [];
-    cvtRows.forEach((i) => {
-      if (num0(rf(w, i, 'unit_price')) > 0) return;
-      const l = slots[i];
-      setF(rf(w, i, 'unit_price'), Math.round(l.price * rate)); setF(rf(w, i, 'unit'), l.qty);
-      self.push(l.code);
-    });
-    return { self, how: 'tự tính' };
+    setF(top, rate);
+    const inp = top.inputEl && top.inputEl.dom; if (inp && String(inp.value) !== String(rate)) inp.value = String(rate);
+    const btn = findTopCvt(w, top);
+    if (btn) {
+      if (btn.el.click) btn.el.click(); else clickEl(btn.el);   // bấm cvt chung ĐÚNG 1 LẦN
+      if (await until(allDone, 2000)) return { how: btn.kind };
+    }
+    // Không thấy nút / bấm không ăn: thử Enter (một số ô ExtJS chạy cvt khi Enter)
+    await typeEnter(top, rate);
+    if (await until(allDone, 1000)) return { how: 'Enter' };
+    throw new Error('Đã nhập tỷ giá chung nhưng cvt không quy đổi được các dòng USD – chưa Save. Bạn bấm cvt tay rồi tự Save, và báo mình để sửa.');
   }
   // BƯỚC C – Fee Object CHUNG (góc trên) SAU CÙNG → FMS điền xuống tất cả các dòng
   async function applyTopObject(w, slots, cust) {
@@ -427,10 +431,7 @@
   async function fixVat(w, slots, cust) {
     for (let i = 0; i < slots.length; i++) {
       const l = slots[i]; if (!l || !(l.vat > 0)) continue;
-      const va = rf(w, i, 'vat_tax_amount');
-      if (await until(() => num0(va) > 0, 200)) continue;
-      const amt = num0(rf(w, i, 'unit_price')) * num0(rf(w, i, 'unit')) * l.vat / 100;
-      setF(va, cust.currency === 'USD' ? Math.round(amt * 100) / 100 : Math.round(amt));
+      await until(() => num0(rf(w, i, 'vat_tax_amount')) > 0, 500); // FMS tự tính; chỉ chờ, không tự điền
     }
   }
   // Kiểm tra từng dòng trước khi Save; sai là KHÔNG Save
@@ -443,6 +444,7 @@
       if (!rawOf(rf(w, i, 'fee_type_id')).startsWith(l.code)) errs.push(`dòng ${i + 1}: phí ${rawOf(rf(w, i, 'fee_type_id'))} ≠ ${l.code}`);
       if (!(num0(rf(w, i, 'unit_price')) > 0)) errs.push(`dòng ${i + 1}: chưa có Unit Price`);
       if (!(num0(rf(w, i, 'unit')) > 0)) errs.push(`dòng ${i + 1}: chưa có Qty`);
+      if (l.vat > 0 && !(num0(rf(w, i, 'vat_tax_amount')) > 0)) errs.push(`dòng ${i + 1}: FMS chưa tính VAT Amount`);
       if (String(rf(w, i, 'credit_debit_type').getValue()) !== String(l.ar === false ? 0 : 1)) errs.push(`dòng ${i + 1}: AR/AP sai`);
     });
     return errs;
@@ -475,9 +477,9 @@
         await fillRow(w, i, slots[i], customer);
       }
       // B. tỷ giá USD chung (góc trên bên phải)
-      say('progress', { i: s, n: lines.length, text: '⚡ Điền tỷ giá chung ' + rate });
+      say('progress', { i: s, n: lines.length, text: '⚡ Tỷ giá chung ' + rate + ' → bấm cvt' });
       const cv = await applyTopRate(w, slots, rate);
-      if (cv.how) notes.push('cvt: ' + cv.how + (cv.self.length ? ' (' + cv.self.join(', ') + ')' : ''));
+      if (cv.how) notes.push('cvt: ' + cv.how);
       // C. Fee Object chung (góc trên) – SAU CÙNG để FMS điền xuống mọi dòng
       say('progress', { i: s, n: lines.length, text: '⚡ Điền Fee Object chung ' + customer.code });
       await applyTopObject(w, slots, customer);
