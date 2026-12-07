@@ -256,7 +256,21 @@
     f.setValue(v);
     ['select', 'change', 'blur'].forEach((e) => { try { f.fireEvent(e, f, v); } catch (_) {} });
   }
-  async function openQuickNew() {
+  // Số dòng trong lưới Fees (cửa sổ phía sau Quick New) – dùng để xác nhận Save thành công
+  function feesGridCount() {
+    try {
+      const fw = feesWin(); if (!fw) return -1;
+      const g = fw.Ext.ComponentQuery.query('gridpanel').find((g) => g.isVisible(true) && g.getColumns && g.getColumns().some((c) => /Fee Name/i.test(c.text || '')));
+      return g ? g.getStore().getCount() : -1;
+    } catch (_) { return -1; }
+  }
+  async function closeQuickNew() {
+    const bw = batchWin(); if (!bw) return;
+    clickIn(bw, 'Close');
+    await until(() => !batchWin(), 4000, 'Không đóng được Quick New');
+  }
+  async function openQuickNew(fresh) {
+    if (fresh) await closeQuickNew();
     let w = batchWin(); if (w) return w;
     const fw = feesWin();
     if (!fw) throw new Error('Hãy mở job → Fees trước (cửa sổ có nút Quick New)');
@@ -375,7 +389,9 @@
     const T0 = Date.now(); let doneCount = 0; const notes = [];
     for (let s = 0; s < lines.length; s += BATCH_ROWS) {
       const chunk = lines.slice(s, s + BATCH_ROWS);
-      let w = await openQuickNew();
+      // Mỗi đợt tối đa 5 dòng; đợt sau luôn mở Quick New MỚI (form chỉ có 5 dòng)
+      let w = await openQuickNew(s > 0);
+      if (s > 0) say('progress', { i: s, n: lines.length, text: '⚡ Mở Quick New đợt ' + (s / BATCH_ROWS + 1) });
       // A. điền các dòng phí trước
       for (let i = 0; i < chunk.length; i++) {
         if (stopFlag) { say('error', { text: 'Đã dừng (chưa Save đợt này)' }); return; }
@@ -391,14 +407,17 @@
       await fixVat(w, chunk, customer);
       const errs = verifyRows(w, chunk, customer);
       if (errs.length) { say('error', { text: '❌ Chưa Save vì:\n• ' + errs.join('\n• ') + '\nBạn sửa tay trong Quick New rồi tự bấm Save.' }); return; }
+      const gBefore = feesGridCount();
+      say('progress', { i: s, n: lines.length, text: '⚡ Save đợt ' + (s / BATCH_ROWS + 1) + ' (' + chunk.length + ' dòng)...' });
       if (!clickIn(w, 'Save')) throw new Error('Không thấy nút Save trong Quick New');
-      // Lưu xong khi form Quick New đóng/ trống lại; có hộp lỗi thì dừng
+      // Lưu xong khi: Quick New đóng, hoặc form trống lại, hoặc lưới Fees có thêm dòng. Có hộp lỗi thì dừng.
       let errText = '';
       const ok = await until(() => {
         errText = errorBox(); if (errText) return 'err';
         const bw = batchWin();
         if (!bw) return 'closed';
         if (bw !== w || !rawOf(rf(bw, 0, 'fee_type_id'))) return 'reset';
+        if (gBefore >= 0 && feesGridCount() >= gBefore + chunk.length) return 'grid';
         return null;
       }, 8000);
       if (ok === 'err') throw new Error('FMS báo: ' + errText.slice(0, 150));

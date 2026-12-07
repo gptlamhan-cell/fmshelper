@@ -25,21 +25,24 @@ const btn = (text, fn) => ({ text, disabled: false, isVisible: () => true, el: {
 const buttons = [btn('Save', () => setTimeout(() => {
   for (let i = 0; i < 5; i++) { const ft = F('[sub_attributes][' + i + ']fee_type_id'); if (ft.raw) {
     saved.push([ft.raw, F('[sub_attributes][' + i + ']fee_object_id').raw, F('[sub_attributes][' + i + ']unit_price').v, F('[sub_attributes][' + i + ']unit').v, F('[sub_attributes][' + i + ']credit_debit_type').v, F('[sub_attributes][' + i + ']unit_desc').v, F('[sub_attributes][' + i + ']vat_tax_amount').v]); } }
-  fields.forEach((f) => { if (f.name.startsWith('[sub')) { f.v = /credit_debit_type$/.test(f.name) ? 0 : ''; f.raw = ''; } });
-}, 300)), btn('Close', () => {})];
+  // FMS thật (giả định khó nhất): Save xong form vẫn giữ nguyên số liệu, chỉ lưới Fees tăng dòng
+}, 300)), btn('Close', () => { fields.forEach((f) => (f.rendered = false)); }),
+  btn('Quick New', () => setTimeout(() => fields.forEach((f) => { f.rendered = true; if (f.name.startsWith('[sub')) { f.v = /credit_debit_type$/.test(f.name) ? 0 : ''; f.raw = ''; } }), 200))];
+const feesGrid = { isVisible: () => true, getColumns: () => [{ text: 'Fee Name' }], getStore: () => ({ getCount: () => saved.length, isLoading: () => false, findBy: () => -1 }) };
 function grid() {
-  if (!openGrid) return [];
+  if (!openGrid) return [feesGrid];
   const { field, data } = openGrid;
   const recs = data.map((d) => ({ data: d }));
   return [{ isVisible: () => true, getStore: () => ({ isLoading: () => false, getCount: () => recs.length, findBy: (fn) => recs.findIndex(fn), getAt: (i) => recs[i], each: (fn) => recs.forEach(fn) }),
     ensureVisible() {}, getView: () => ({ getNode: () => ({ querySelector: () => ({}) }) }),
-    fireEvent: (ev, v, td, c, rec) => { field.v = rec.data.id; field.raw = rec.data.label; openGrid = null;
+    getColumns: () => [], fireEvent: (ev, v, td, c, rec) => { field.v = rec.data.id; field.raw = rec.data.label; openGrid = null;
       // FMS thật: chọn Fee Object chung → điền xuống các dòng ĐÃ có phí
       if (field.name === 'fee_object_id') for (let i = 0; i < 5; i++) if (F('[sub_attributes][' + i + ']fee_type_id').raw) { const t = F('[sub_attributes][' + i + ']fee_object_id'); t.v = field.v; t.raw = field.raw; }
     } }];
 }
 w.Ext = { isReady: true, ComponentQuery: { query: (s) => s === 'field' ? fields : s === 'button' ? buttons : s === 'gridpanel' ? grid() : s.startsWith('[name=') ? fields.filter(f => f.name === s.slice(6, -1)) : [] } };
-w.eval(fs.readFileSync('extension/filler.js', 'utf8'));
+// trong mô phỏng chỉ có 1 cửa sổ: cho cửa sổ Fees trùng với cửa sổ hiện tại
+w.eval(fs.readFileSync('extension/filler.js', 'utf8').replace('/\\/fees\\/index_of_order/', '/batch_new/'));
 const msgs = []; w.addEventListener('message', (e) => { if (e.data.src === 'srfms-filler') msgs.push(e.data); });
 const lines = [
   { code: '419', price: 1100, qty: 1, unit: "40'HQ", vat: 0, mode: 'CVT' },
@@ -47,7 +50,8 @@ const lines = [
   { code: '447', price: 40, qty: 1, unit: 'SET', vat: 8, mode: 'CVT' },
   { code: '665', price: 35, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
   { code: '637', price: 120, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
-  { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' }];
+  { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' },
+  { code: '629', price: 500000, qty: 2, unit: 'SET', vat: 8, mode: 'VND' }];  // dòng thứ 7 → phải sang đợt 2
 w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
 const t0 = Date.now();
 (function wait() {
@@ -56,6 +60,6 @@ const t0 = Date.now();
   console.log(end && end.text);
   saved.forEach((r) => console.log(JSON.stringify(r)));
   const tot = saved.reduce((s, r) => s + r[2] * r[3], 0);
-  console.log('Tổng VND chưa VAT:', tot, tot === 40374850 ? '✓ khớp VN26I0807' : '✗');
-  if (saved.length !== 6 || tot !== 40374850 || saved.some(r => r[4] !== 1)) process.exit(1);
+  console.log('Tổng VND chưa VAT:', tot, tot === 41374850 ? '✓ khớp (VN26I0807 + dòng 7)' : '✗');
+  if (saved.length !== 7 || tot !== 41374850 || saved.some(r => r[4] !== 1)) process.exit(1);
 })();
