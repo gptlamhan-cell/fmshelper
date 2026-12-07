@@ -6,7 +6,7 @@
 (function () {
   if (window.top !== window) return;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const POLL = 120;
+  const POLL = 40; // kiểm tra rất dày để không phí thời gian chờ
   let stopFlag = false;
   const feeCache = {}; // mã phí '006' → data của dòng trong bảng tra (id, no, name…)
 
@@ -16,7 +16,9 @@
   async function until(cond, timeout, label) {
     const t0 = Date.now();
     while (Date.now() - t0 < timeout) {
-      try { const v = cond(); if (v) return v; } catch (_) {}
+      let v;
+      try { v = cond(); } catch (e) { if (/^FMS báo/.test(e.message)) throw e; }
+      if (v) return v;
       await sleep(POLL);
     }
     if (label) throw new Error(label);
@@ -75,7 +77,7 @@
       if (cacheFees) hit.st.each((r) => { if (r.data && r.data.no != null) feeCache[String(r.data.no).padStart(3, '0')] = r.data; });
       const rec = hit.st.getAt(hit.idx);
       if (hit.g.ensureVisible) hit.g.ensureVisible(rec);
-      await sleep(80);
+      await sleep(30);
       const view = hit.g.getView(); const tr = view.getNode(rec); const td = tr && tr.querySelector('td');
       hit.g.fireEvent('celldblclick', view, td, 0, rec, tr, hit.idx);
       return true;
@@ -173,7 +175,7 @@
     if (line.vat > 0) {
       setVal(w, 'vat_tax_rate', line.vat);
       clickIn(w, 'calc');
-      await sleep(200);
+      await sleep(60);
     } else {
       setVal(w, 'vat_tax_rate', ''); // VAT 0%: để trống, không bấm calc
     }
@@ -198,33 +200,36 @@
       if (i > 0 && !(await ensureFeeObject(w, customer))) throw new Error('Mất Fee Object ở dòng ' + (i + 1));
       const how = await fillLine(w, l, customer, rate);
 
-      const before = feeRowCount(w);
       const nb0 = findBtn(w, 'New');
-      const newWasDisabled = !!(nb0 && nb0.disabled); // chỉ tin tín hiệu "New sáng lên" nếu trước Save nó đang tắt
-      const tSave = Date.now();
+      const newWasDisabled = !!(nb0 && nb0.disabled);
       if (!clickIn(w, 'Save')) throw new Error('Không thấy nút Save trong form New fee');
-      // Lưu xong khi: nút New sáng lên, hoặc lưới Fees thêm dòng. Có hộp lỗi thì dừng.
+      // Chờ TỐI ĐA 1 giây: thoát sớm khi nút New sáng lên (đã lưu) hoặc có hộp lỗi
       let errText = '';
-      const done = await until(() => {
-        errText = errorBox(); if (errText) return 'err';
+      await until(() => {
+        errText = errorBox(); if (errText) return true;
         const nb = findBtn(w, 'New');
-        if (newWasDisabled && nb && !nb.disabled) return 'new';
-        if (before >= 0 && feeRowCount(w) > before) return 'grid';
-        if (!newWasDisabled && Date.now() - tSave > 2500) return 'time'; // không có tín hiệu rõ: chờ an toàn 2,5s
-        return null;
-      }, 8000);
-      if (done === 'err') throw new Error('FMS báo: ' + errText.slice(0, 150) + ' (dòng ' + l.code + ')');
-      say('saved', { i, code: l.code, unsure: !done || done === 'time', sec: ((Date.now() - t1) / 1000).toFixed(1), how });
+        return newWasDisabled && nb && !nb.disabled;
+      }, 1000);
+      if (errText) throw new Error('FMS báo: ' + errText.slice(0, 150) + ' (dòng ' + l.code + ')');
+      say('saved', { i, code: l.code, sec: ((Date.now() - t1) / 1000).toFixed(1), how });
 
       if (i < lines.length - 1 || keepOpen) {
-        if (!clickIn(w, 'New')) throw new Error('Không bấm được nút New trong form New fee');
-        // Chờ form mới: sẵn sàng + ô phí trống
-        await until(() => { const w2 = readyWin(); return w2 && !rawOf(field(w2, 'fee_type_id')) ? w2 : null; },
-          10000, 'Bấm New nhưng form không trống – dừng để tránh ghi đè');
+        // Bấm New ngay; nếu nút còn tắt (FMS đang lưu) thì chờ thêm, tối đa 3 giây
+        const ok = await until(() => clickIn(w, 'New'), 3000);
+        if (!ok) throw new Error('Không bấm được nút New sau khi Save dòng ' + l.code);
+        // Chờ form mới trống (FMS tải lại khung New fee). Có lỗi lưu muộn thì dừng.
+        await until(() => {
+          const e2 = errorBox(); if (e2) throw new Error('FMS báo: ' + e2.slice(0, 150) + ' (dòng ' + l.code + ')');
+          const w2 = readyWin(); return w2 && !rawOf(field(w2, 'fee_type_id')) ? w2 : null;
+        }, 10000, 'Bấm New nhưng form không trống – dừng để tránh ghi đè');
       }
     }
     w = newFeeWin();
-    if (w && !keepOpen) clickIn(w, 'Close');
+    if (w && !keepOpen) {
+      // Dòng cuối: chỉ đóng form khi FMS đã lưu xong (nút New sáng lên), tối đa 3 giây
+      await until(() => { const nb = findBtn(w, 'New'); return !nb || !nb.disabled; }, 3000);
+      clickIn(w, 'Close');
+    }
     const sec = ((Date.now() - T0) / 1000).toFixed(1);
     say('done', { text: '✅ ' + (customer.name || customer.code) + ': nhập ' + lines.length + '/' + lines.length + ' dòng trong ' + sec + ' giây.' });
   }
