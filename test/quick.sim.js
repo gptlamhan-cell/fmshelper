@@ -8,7 +8,7 @@ const CUST = [['VN23019','SJS/SODEMA JOINT STOCK COMPANY',23019]];
 let openGrid = null;
 function mkField(name, kind) {
   const f = { name, rendered: true, v: '', raw: '', isVisible: () => true, getValue() { return this.v; }, getRawValue() { return this.raw; },
-    setValue(v) { this.v = v; if (kind !== 'mt') this.raw = v == null ? '' : String(v); const m = /^\[sub_attributes\]\[(\d+)\](unit_price|unit|vat_tax_rate)$/.exec(name); if (m && typeof recalc === 'function') recalc(+m[1]); }, setRawValue(r) { this.raw = r; }, fireEvent() {} };
+    setValue(v) { this.v = v; if (kind !== 'mt') this.raw = v == null ? '' : String(v); const m = /^\[sub_attributes\]\[(\d+)\](unit_price|unit|vat_tax_rate)$/.exec(name); if (m && typeof recalc === 'function') recalc(+m[1]); }, setRawValue(r) { this.raw = r; }, fireEvent() {}, suspendEvents() {}, resumeEvents() {} };
   if (kind === 'mt') {
     const data = name === 'fee_group_id' ? [{ id: 20, label: 'VN20/LYY - CONSOL LCC' }] : name.endsWith('fee_type_id') ? FEES.map(([no, n, id]) => ({ no, id, label: no + '/' + n })) : CUST.map(([c, n, id]) => ({ code: c, id, label: c + '/' + n }));
     f.openGrid = () => { openGrid = { field: f, data }; };
@@ -22,15 +22,16 @@ for (let i = 0; i < 5; i++) addRow(i);
 const F = (n) => fields.find((f) => f.name === n);
 // FMS thật: dòng có giá VND → tự tính VAT Amount ngay khi gõ
 const recalc = (i) => { const up = Number(F('[sub_attributes][' + i + ']unit_price').v) || 0, q = Number(F('[sub_attributes][' + i + ']unit').v) || 0, r = Number(F('[sub_attributes][' + i + ']vat_tax_rate').v) || 0;
-  const va = F('[sub_attributes][' + i + ']vat_tax_amount'); va.v = up && q && r ? Math.round(up * q * r / 100) : ''; };
+  F('[sub_attributes][' + i + ']fee_amount').v = up && q ? up * q : '';   // Quick New KHÔNG làm tròn
+  const va = F('[sub_attributes][' + i + ']vat_tax_amount'); va.v = up && q && r ? up * q * r / 100 : ''; };
 // FMS thật: nút cvt chung → quy đổi mọi dòng có USD Price theo tỷ giá chung, tính luôn VAT
-const cvtAll = () => { const rate = Number(F('original_usd_exchange_rate').v); for (let i = 0; i < 14; i++) { const f = F('[sub_attributes][' + i + ']original_usd_unit_price'); if (f && f.v) { F('[sub_attributes][' + i + ']unit_price').v = Math.round(f.v * rate); F('[sub_attributes][' + i + ']unit').v = F('[sub_attributes][' + i + ']original_usd_unit').v; recalc(i); } } };
+const cvtAll = () => { const rate = Number(F('original_usd_exchange_rate').v); for (let i = 0; i < 14; i++) { const f = F('[sub_attributes][' + i + ']original_usd_unit_price'); if (f && f.v) { F('[sub_attributes][' + i + ']unit_price').v = f.v * rate; F('[sub_attributes][' + i + ']unit').v = F('[sub_attributes][' + i + ']original_usd_unit').v; recalc(i); } } };
 F('original_usd_exchange_rate').fireEvent = function (ev) { if (ev !== 'blur') return; for (let i = 0; i < 5; i++) { const up = F('[sub_attributes][' + i + ']original_usd_unit_price').v; if (up) { F('[sub_attributes][' + i + ']unit_price').v = Math.round(up * this.v); F('[sub_attributes][' + i + ']unit').v = F('[sub_attributes][' + i + ']original_usd_unit').v; } } };
 fields.filter(f=>/credit_debit_type$/.test(f.name)).forEach(f=>f.v=0); // mặc định AP như FMS
 const btn = (text, fn) => ({ text, disabled: false, isVisible: () => true, el: { dom: { click: fn } } });
 const buttons = [btn('Save', () => (console.log('SAVE click', new Error().stack.split('\n')[2].trim()), setTimeout(() => {
   let rounds = (globalThis.R = (globalThis.R || 0) + 1); for (let i = 0; i < 14; i++) { const ft = F('[sub_attributes][' + i + ']fee_type_id'); if (ft && (ft.raw || F('[sub_attributes][' + i + ']original_usd_unit_price').v)) {
-    saved.push([ft.raw, F('[sub_attributes][' + i + ']fee_object_id').raw, F('[sub_attributes][' + i + ']unit_price').v, F('[sub_attributes][' + i + ']unit').v, F('[sub_attributes][' + i + ']credit_debit_type').v, F('[sub_attributes][' + i + ']unit_desc').v, F('[sub_attributes][' + i + ']vat_tax_amount').v]); } }
+    saved.push([ft.raw, F('[sub_attributes][' + i + ']fee_object_id').raw, F('[sub_attributes][' + i + ']fee_amount').v, F('[sub_attributes][' + i + ']unit').v, F('[sub_attributes][' + i + ']credit_debit_type').v, F('[sub_attributes][' + i + ']unit_desc').v, F('[sub_attributes][' + i + ']vat_tax_amount').v]); } }
   // FMS thật (giả định khó nhất): Save xong form vẫn giữ nguyên số liệu, chỉ lưới Fees tăng dòng
 }, 300))), btn('Close', () => { fields.forEach((f) => (f.rendered = false)); }),
   btn('cvt', () => cvtAll()),
@@ -62,7 +63,7 @@ const lines = [
   { code: '665', price: 35, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
   { code: '637', price: 120, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
   { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' },
-  { code: '629', price: 500000, qty: 2, unit: 'SET', vat: 8, mode: 'VND' }];  // dòng thứ 7 → phải sang đợt 2
+  { code: '282', price: 11.35, qty: 2.645, unit: 'CBM', vat: 8, mode: 'CVT' }];  // giá & CBM lẻ
 w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, template: 'VN20/LYY', customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
 const t0 = Date.now();
 (function wait() {
@@ -70,8 +71,8 @@ const t0 = Date.now();
   if (!end && Date.now() - t0 < 60000) return setTimeout(wait, 100);
   console.log(end && end.text);
   saved.forEach((r) => console.log(JSON.stringify(r)));
-  const tot = saved.reduce((s, r) => s + r[2] * r[3], 0);
+  const tot = saved.reduce((s, r) => s + r[2], 0);
   console.log('Số lần Save:', globalThis.R);
-  console.log('Tổng VND chưa VAT:', tot, tot === 41374850 ? '✓ khớp (VN26I0807 + dòng 7)' : '✗');
-  if (saved.length !== 7 || tot !== 41374850 || saved.some(r => r[4] !== 1)) process.exit(1);
+  console.log('Tổng VND chưa VAT:', tot, tot === 41156564 ? '✓ khớp' : '✗ cần 41156564');
+  if (saved.length !== 7 || tot !== 41156564 || saved.some(r => r[4] !== 1)) process.exit(1);
 })();

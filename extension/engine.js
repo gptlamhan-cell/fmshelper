@@ -12,7 +12,7 @@
     return isNaN(n) ? null : n;
   };
   const up = (s) => String(s || '').trim().toUpperCase();
-  const round2 = (n) => Math.round(n * 100) / 100;
+  const round2 = (n) => Number(Math.round(Number(n) + 'e2') + 'e-2');
 
   // Danh sách luồng: mỗi ma_luong chỉ 1 lần
   function listRoutes(rules) {
@@ -180,7 +180,7 @@
     for (const l of lines) {
       if (l.price == null) continue;
       if (l.mode === 'USD') totals.USD += l.price * l.qty;
-      else if (l.mode === 'CVT') totals.VND += Math.round(l.price * num(input.rate)) * l.qty;
+      else if (l.mode === 'CVT') totals.VND += Math.round(l.price * Number(Math.round(Number(l.qty) + 'e2') + 'e-2') * num(input.rate));
       else totals.VND += l.price * l.qty;
     }
 

@@ -343,7 +343,9 @@
   }
   const num0 = (f) => Number(f && f.getValue()) || 0;
   // BƯỚC A – điền từng dòng (CHƯA điền Fee Object, CHƯA điền tỷ giá)
+  const q2 = (n) => Number(Math.round(Number(n) + 'e2') + 'e-2'); // làm tròn 2 số lẻ chuẩn (tránh lỗi 1.005)
   async function fillRow(w, i, line, cust) {
+    line = { ...line, qty: q2(line.qty) }; // Qty làm tròn 2 số lẻ
     const how = await pickFeeRow(w, i, line.code);
     setF(rf(w, i, 'currency_type'), cust.currency === 'USD' ? 1 : 7);
     setF(rf(w, i, 'credit_debit_type'), line.ar === false ? 0 : 1);
@@ -434,6 +436,45 @@
       await until(() => num0(rf(w, i, 'vat_tax_amount')) > 0, 500); // FMS tự tính; chỉ chờ, không tự điền
     }
   }
+  // BƯỚC D – tự tính & dán đè số đã làm tròn (Quick New không tự làm tròn)
+  //   VND: Thành tiền = làm tròn đồng (USD × Qty × tỷ giá) hoặc (giá VND × Qty); VAT = làm tròn đồng (Thành tiền × VAT%)
+  //   USD: Thành tiền làm tròn 2 số lẻ; không VAT
+  function quietSet(f, v) {
+    if (!f) return;
+    try { f.suspendEvents(false); f.setValue(v); } finally { try { f.resumeEvents(); } catch (_) {} } // không để FMS tính lại đè lên
+    const inp = f.inputEl && f.inputEl.dom; if (inp && Number(inp.value.replace(/,/g, '')) !== v) try { f.setRawValue(f.valueToRaw ? f.valueToRaw(v) : String(v)); } catch (_) {}
+  }
+  function expected(line, cust, rate) {
+    const q = q2(line.qty);
+    if (cust.currency === 'USD') { const a = Math.round(line.price * q * 100) / 100; return { amt: a, vat: 0 }; }
+    const a = Math.round(line.mode === 'CVT' ? line.price * q * rate : line.price * q);
+    return { amt: a, vat: line.vat > 0 ? Math.round(a * line.vat / 100) : 0 };
+  }
+  async function roundRows(w, slots, cust, rate) {
+    const changed = [];
+    slots.forEach((l, i) => {
+      if (!l) return;
+      const e = expected(l, cust, rate);
+      const fa = rf(w, i, 'fee_amount'), fv = rf(w, i, 'vat_tax_amount');
+      const a0 = num0(fa), v0 = num0(fv);
+      if (a0 !== e.amt) quietSet(fa, e.amt);
+      if (l.vat > 0 && v0 !== e.vat) quietSet(fv, e.vat);
+      if (a0 !== e.amt || (l.vat > 0 && v0 !== e.vat)) changed.push(`${l.code}: ${fmtN(a0)}→${fmtN(e.amt)}` + (l.vat > 0 && v0 !== e.vat ? ` · VAT ${fmtN(v0)}→${fmtN(e.vat)}` : ''));
+    });
+    await sleep(300);
+    // đọc lại: FMS có tự tính đè lên không?
+    const bad = [];
+    slots.forEach((l, i) => {
+      if (!l) return;
+      const e = expected(l, cust, rate);
+      if (num0(rf(w, i, 'fee_amount')) !== e.amt) bad.push(`${l.code} Amount ${fmtN(num0(rf(w, i, 'fee_amount')))} ≠ ${fmtN(e.amt)}`);
+      if (l.vat > 0 && num0(rf(w, i, 'vat_tax_amount')) !== e.vat) bad.push(`${l.code} VAT ${fmtN(num0(rf(w, i, 'vat_tax_amount')))} ≠ ${fmtN(e.vat)}`);
+    });
+    if (bad.length) throw new Error('FMS ghi đè số đã làm tròn – chưa Save:\n• ' + bad.join('\n• '));
+    return changed;
+  }
+  const fmtN = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
   // Kiểm tra từng dòng trước khi Save; sai là KHÔNG Save
   function verifyRows(w, slots, cust) {
     const errs = [];
@@ -484,6 +525,9 @@
       say('progress', { i: s, n: lines.length, text: '⚡ Điền Fee Object chung ' + customer.code });
       await applyTopObject(w, slots, customer);
       await fixVat(w, slots, customer);
+      say('progress', { i: s, n: lines.length, text: '⚡ Làm tròn Thành tiền / VAT...' });
+      const rd = await roundRows(w, slots, customer, rate);
+      if (rd.length) notes.push('làm tròn: ' + rd.join(' | '));
       const errs = verifyRows(w, slots, customer);
       if (errs.length) { say('error', { text: '❌ Chưa Save vì:\n• ' + errs.join('\n• ') + '\nBạn sửa tay trong Quick New rồi tự bấm Save.' }); return; }
       const gBefore = feesGridCount();
