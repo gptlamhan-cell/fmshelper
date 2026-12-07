@@ -2,31 +2,33 @@
 const { JSDOM } = require('/tmp/node_modules/jsdom'); const fs = require('fs');
 const dom = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only', url: 'https://global.fms.sunmarr.com/fees/batch_new?x=1' });
 const w = dom.window; const saved = [];
-const FEES = [['006','THC',6],['447','D/O CHARGE',447],['665','CLEANING FEE',665],['637','CONTAINER IMBALANCE CHARGE',637],['629','CUSTOMS FEE',629],['419','OCEAN FREIGHT',419]];
+const TPL = [['006','THC',6,8],['282','CFS',282,10],['281','EBS',281,5],['532','LSS',532,3],['729','RATE RESTORATION',729,10],['862','EMERGENCY FUEL',862,10],['407','HANDLING CHARGE',407,30],['411','DOCUMENTATION FEE',411,35],['768','TELEX RELEASE FEE',768,20]];
+const FEES = [['282','CFS',282],['281','EBS',281],['532','LSS',532],['729','RATE RESTORATION',729],['862','EMERGENCY FUEL',862],['407','HANDLING CHARGE',407],['411','DOCUMENTATION FEE',411],['768','TELEX RELEASE FEE',768],['006','THC',6],['447','D/O CHARGE',447],['665','CLEANING FEE',665],['637','CONTAINER IMBALANCE CHARGE',637],['629','CUSTOMS FEE',629],['419','OCEAN FREIGHT',419]];
 const CUST = [['VN23019','SJS/SODEMA JOINT STOCK COMPANY',23019]];
 let openGrid = null;
 function mkField(name, kind) {
   const f = { name, rendered: true, v: '', raw: '', isVisible: () => true, getValue() { return this.v; }, getRawValue() { return this.raw; },
     setValue(v) { this.v = v; if (kind !== 'mt') this.raw = v == null ? '' : String(v); }, setRawValue(r) { this.raw = r; }, fireEvent() {} };
   if (kind === 'mt') {
-    const data = name.endsWith('fee_type_id') ? FEES.map(([no, n, id]) => ({ no, id, label: no + '/' + n })) : CUST.map(([c, n, id]) => ({ code: c, id, label: c + '/' + n }));
+    const data = name === 'fee_group_id' ? [{ id: 20, label: 'VN20/LYY - CONSOL LCC' }] : name.endsWith('fee_type_id') ? FEES.map(([no, n, id]) => ({ no, id, label: no + '/' + n })) : CUST.map(([c, n, id]) => ({ code: c, id, label: c + '/' + n }));
     f.openGrid = () => { openGrid = { field: f, data }; };
   }
   return f;
 }
 const fields = [mkField('fee_group_id','mt'), mkField('fee_object_id','mt'), mkField('original_usd_exchange_rate')];
-for (let i = 0; i < 5; i++) for (const [n, k] of [['fee_object_id','mt'],['fee_type_id','mt'],['unit_price'],['currency_type'],['unit'],['fee_amount'],['vat_tax_rate'],['vat_tax_amount'],['wt_tax_rate'],['wt_tax_amount'],['original_usd_unit_price'],['original_usd_unit'],['original_usd_fee_amount'],['original_usd_exchange_rate'],['credit_debit_type'],['account_type'],['unit_desc']])
-  fields.push(mkField('[sub_attributes][' + i + ']' + n, k));
+const addRow = (i) => { for (const [n, k] of [['fee_object_id','mt'],['fee_type_id','mt'],['unit_price'],['currency_type'],['unit'],['fee_amount'],['vat_tax_rate'],['vat_tax_amount'],['wt_tax_rate'],['wt_tax_amount'],['original_usd_unit_price'],['original_usd_unit'],['original_usd_fee_amount'],['original_usd_exchange_rate'],['credit_debit_type'],['account_type'],['unit_desc']])
+  fields.push(mkField('[sub_attributes][' + i + ']' + n, k)); };
+for (let i = 0; i < 5; i++) addRow(i);
 const F = (n) => fields.find((f) => f.name === n);
 // FMS thật: nhập tỷ giá chung → quy đổi các dòng có USD Price
 F('original_usd_exchange_rate').fireEvent = function (ev) { if (ev !== 'blur') return; for (let i = 0; i < 5; i++) { const up = F('[sub_attributes][' + i + ']original_usd_unit_price').v; if (up) { F('[sub_attributes][' + i + ']unit_price').v = Math.round(up * this.v); F('[sub_attributes][' + i + ']unit').v = F('[sub_attributes][' + i + ']original_usd_unit').v; } } };
 fields.filter(f=>/credit_debit_type$/.test(f.name)).forEach(f=>f.v=0); // mặc định AP như FMS
 const btn = (text, fn) => ({ text, disabled: false, isVisible: () => true, el: { dom: { click: fn } } });
-const buttons = [btn('Save', () => setTimeout(() => {
-  for (let i = 0; i < 5; i++) { const ft = F('[sub_attributes][' + i + ']fee_type_id'); if (ft.raw) {
+const buttons = [btn('Save', () => (console.log('SAVE click', new Error().stack.split('\n')[2].trim()), setTimeout(() => {
+  let rounds = (globalThis.R = (globalThis.R || 0) + 1); for (let i = 0; i < 14; i++) { const ft = F('[sub_attributes][' + i + ']fee_type_id'); if (ft && (ft.raw || F('[sub_attributes][' + i + ']original_usd_unit_price').v)) {
     saved.push([ft.raw, F('[sub_attributes][' + i + ']fee_object_id').raw, F('[sub_attributes][' + i + ']unit_price').v, F('[sub_attributes][' + i + ']unit').v, F('[sub_attributes][' + i + ']credit_debit_type').v, F('[sub_attributes][' + i + ']unit_desc').v, F('[sub_attributes][' + i + ']vat_tax_amount').v]); } }
   // FMS thật (giả định khó nhất): Save xong form vẫn giữ nguyên số liệu, chỉ lưới Fees tăng dòng
-}, 300)), btn('Close', () => { fields.forEach((f) => (f.rendered = false)); }),
+}, 300))), btn('Close', () => { fields.forEach((f) => (f.rendered = false)); }),
   btn('Quick New', () => setTimeout(() => fields.forEach((f) => { f.rendered = true; if (f.name.startsWith('[sub')) { f.v = /credit_debit_type$/.test(f.name) ? 0 : ''; f.raw = ''; } }), 200))];
 const feesGrid = { isVisible: () => true, getColumns: () => [{ text: 'Fee Name' }], getStore: () => ({ getCount: () => saved.length, isLoading: () => false, findBy: () => -1 }) };
 function grid() {
@@ -36,6 +38,10 @@ function grid() {
   return [{ isVisible: () => true, getStore: () => ({ isLoading: () => false, getCount: () => recs.length, findBy: (fn) => recs.findIndex(fn), getAt: (i) => recs[i], each: (fn) => recs.forEach(fn) }),
     ensureVisible() {}, getView: () => ({ getNode: () => ({ querySelector: () => ({}) }) }),
     getColumns: () => [], fireEvent: (ev, v, td, c, rec) => { field.v = rec.data.id; field.raw = rec.data.label; openGrid = null;
+      // FMS thật: chọn template → form thành 14 dòng, 9 dòng đầu đổ sẵn phí + USD Price + VAT 8 + AR + Unit
+      if (field.name === 'fee_group_id') { for (let i = 5; i < 14; i++) addRow(i); TPL.forEach(([no, n, id, usd], i) => {
+        const S = (k, v, r) => { const f = F('[sub_attributes][' + i + ']' + k); f.v = v; f.raw = r ?? String(v); };
+        S('fee_type_id', id, no + '/' + n); S('original_usd_unit_price', usd); S('original_usd_unit', 1); S('vat_tax_rate', 8); S('credit_debit_type', 1); S('unit', 1); S('unit_desc', 'CBM'); }); }
       // FMS thật: chọn Fee Object chung → điền xuống các dòng ĐÃ có phí
       if (field.name === 'fee_object_id') for (let i = 0; i < 5; i++) if (F('[sub_attributes][' + i + ']fee_type_id').raw) { const t = F('[sub_attributes][' + i + ']fee_object_id'); t.v = field.v; t.raw = field.raw; }
     } }];
@@ -52,7 +58,7 @@ const lines = [
   { code: '637', price: 120, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
   { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' },
   { code: '629', price: 500000, qty: 2, unit: 'SET', vat: 8, mode: 'VND' }];  // dòng thứ 7 → phải sang đợt 2
-w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
+w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, template: 'VN20/LYY', customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
 const t0 = Date.now();
 (function wait() {
   const end = msgs.find((m) => m.type === 'done' || m.type === 'error');
@@ -60,6 +66,7 @@ const t0 = Date.now();
   console.log(end && end.text);
   saved.forEach((r) => console.log(JSON.stringify(r)));
   const tot = saved.reduce((s, r) => s + r[2] * r[3], 0);
+  console.log('Số lần Save:', globalThis.R);
   console.log('Tổng VND chưa VAT:', tot, tot === 41374850 ? '✓ khớp (VN26I0807 + dòng 7)' : '✗');
   if (saved.length !== 7 || tot !== 41374850 || saved.some(r => r[4] !== 1)) process.exit(1);
 })();

@@ -236,7 +236,34 @@
 
 
   // =================== ⚡ QUICK NEW (fees/batch_new): điền tối đa 5 dòng rồi Save 1 lần ===================
-  const BATCH_ROWS = 5;
+  const BATCH_ROWS = 5; // số dòng khi KHÔNG dùng template
+  // Số dòng hiện có trong Quick New (template có thể làm form dài ra, vd 14 dòng)
+  function rowCount(w) {
+    let n = 0;
+    w.Ext.ComponentQuery.query('field').forEach((f) => { const m = /^\[sub_attributes\]\[(\d+)\]fee_type_id$/.exec(f.name || ''); if (m && f.isVisible(true)) n = Math.max(n, +m[1] + 1); });
+    return n;
+  }
+  // Chọn Fee Group (template) → FMS đổ sẵn nhiều dòng phí
+  async function applyTemplate(w, tpl) {
+    const g = fieldByName(w, 'fee_group_id');
+    if (!g || !tpl) return false;
+    const before = rowCount(w);
+    if (!rawOf(g).toUpperCase().includes(tpl.toUpperCase())) {
+      if (g.setRawValue) g.setRawValue(tpl.split(/[ /-]/)[1] || tpl);
+      const T = tpl.toUpperCase();
+      if (!(await pickFromGrid(w, g, (r) => JSON.stringify(r.data).toUpperCase().includes(T)))) return false;
+    }
+    // chờ FMS đổ dòng template xong (form dài ra hoặc dòng 1 có phí)
+    return !!(await until(() => rowCount(w) > before || rawOf(rf(w, 0, 'fee_type_id')), 5000));
+  }
+  // Xoá sạch 1 dòng (dòng template không dùng tới) để FMS không lưu dòng đó
+  function clearRow(w, i) {
+    const ft = rf(w, i, 'fee_type_id');
+    try { ft.setValue(null); ft.setRawValue(''); ['change', 'blur'].forEach((e) => ft.fireEvent(e, ft, null)); } catch (_) {}
+    ['unit_price', 'unit', 'fee_amount', 'vat_tax_rate', 'vat_tax_amount', 'wt_tax_rate', 'wt_tax_amount',
+      'original_usd_unit_price', 'original_usd_unit', 'original_usd_fee_amount', 'unit_desc'].forEach((n) => { const f = rf(w, i, n); if (f && String(f.getValue() ?? '') !== '') setF(f, ''); });
+  }
+  const isBlankRow = (w, i) => !rawOf(rf(w, i, 'fee_type_id')) && !num0(rf(w, i, 'original_usd_unit_price')) && !num0(rf(w, i, 'unit_price'));
   function fieldByName(w, name) {
     return w.Ext.ComponentQuery.query('field').find((f) => f.name === name && f.isVisible(true)) ||
       w.Ext.ComponentQuery.query('field').find((f) => f.name === name);
@@ -319,10 +346,15 @@
     setF(rf(w, i, 'currency_type'), cust.currency === 'USD' ? 1 : 7);
     setF(rf(w, i, 'credit_debit_type'), line.ar === false ? 0 : 1);
     setF(rf(w, i, 'account_type'), cust.accType === 'Foreign Bill' ? 1 : cust.accType === 'Domestic Bill' ? 2 : 0);
-    if (line.mode === 'CVT') { setF(rf(w, i, 'original_usd_unit_price'), line.price); setF(rf(w, i, 'original_usd_unit'), line.qty); }
-    else { setF(rf(w, i, 'unit_price'), line.price); setF(rf(w, i, 'unit'), line.qty); }
+    if (line.mode === 'CVT') {
+      setF(rf(w, i, 'unit_price'), ''); setF(rf(w, i, 'unit'), '');
+      setF(rf(w, i, 'original_usd_unit_price'), line.price); setF(rf(w, i, 'original_usd_unit'), line.qty);
+    } else {
+      setF(rf(w, i, 'original_usd_unit_price'), ''); setF(rf(w, i, 'original_usd_unit'), '');
+      setF(rf(w, i, 'unit_price'), line.price); setF(rf(w, i, 'unit'), line.qty);
+    }
     setF(rf(w, i, 'unit_desc'), line.unit);
-    if (line.vat > 0) setF(rf(w, i, 'vat_tax_rate'), line.vat);
+    setF(rf(w, i, 'vat_tax_rate'), line.vat > 0 ? line.vat : ''); setF(rf(w, i, 'vat_tax_amount'), '');
     return how;
   }
   // BƯỚC B – tỷ giá USD CHUNG (góc trên bên phải) → FMS quy đổi các dòng USD sang VND
@@ -381,17 +413,23 @@
       if (!(num0(rf(w, i, 'unit')) > 0)) errs.push(`dòng ${i + 1}: chưa có Qty`);
       if (String(rf(w, i, 'credit_debit_type').getValue()) !== String(l.ar === false ? 0 : 1)) errs.push(`dòng ${i + 1}: AR/AP sai`);
     });
-    for (let i = chunk.length; i < BATCH_ROWS; i++) if (rawOf(rf(w, i, 'fee_type_id'))) errs.push(`dòng ${i + 1} thừa: ${rawOf(rf(w, i, 'fee_type_id'))}`);
+    for (let i = chunk.length; i < rowCount(w); i++) if (!isBlankRow(w, i)) errs.push(`dòng ${i + 1} thừa (template) chưa xoá sạch: ${rawOf(rf(w, i, 'fee_type_id')) || 'còn giá'}`);
     return errs;
   }
-  async function runBatch({ customer, lines, rate, keepOpen }) {
+  async function runBatch({ customer, lines, rate, keepOpen, template }) {
     stopFlag = false;
-    const T0 = Date.now(); let doneCount = 0; const notes = [];
-    for (let s = 0; s < lines.length; s += BATCH_ROWS) {
-      const chunk = lines.slice(s, s + BATCH_ROWS);
-      // Mỗi đợt tối đa 5 dòng; đợt sau luôn mở Quick New MỚI (form chỉ có 5 dòng)
-      let w = await openQuickNew(s > 0);
-      if (s > 0) say('progress', { i: s, n: lines.length, text: '⚡ Mở Quick New đợt ' + (s / BATCH_ROWS + 1) });
+    const T0 = Date.now(); let doneCount = 0; const notes = []; let s = 0, round = 0;
+    while (s < lines.length) {
+      round++;
+      // Mỗi đợt mở Quick New (đợt sau mở form MỚI), chọn template để có nhiều dòng
+      let w = await openQuickNew(round > 1);
+      say('progress', { i: s, n: lines.length, text: '⚡ Quick New đợt ' + round + ': chọn template ' + (template || '(không)') });
+      const tplOk = await applyTemplate(w, template);
+      if (template && !tplOk) notes.push('không chọn được template, dùng 5 dòng');
+      const cap = Math.max(1, rowCount(w) || BATCH_ROWS);
+      const chunk = lines.slice(s, s + cap);
+      // xoá các dòng template không dùng tới
+      for (let i = chunk.length; i < rowCount(w); i++) clearRow(w, i);
       // A. điền các dòng phí trước
       for (let i = 0; i < chunk.length; i++) {
         if (stopFlag) { say('error', { text: 'Đã dừng (chưa Save đợt này)' }); return; }
@@ -408,7 +446,7 @@
       const errs = verifyRows(w, chunk, customer);
       if (errs.length) { say('error', { text: '❌ Chưa Save vì:\n• ' + errs.join('\n• ') + '\nBạn sửa tay trong Quick New rồi tự bấm Save.' }); return; }
       const gBefore = feesGridCount();
-      say('progress', { i: s, n: lines.length, text: '⚡ Save đợt ' + (s / BATCH_ROWS + 1) + ' (' + chunk.length + ' dòng)...' });
+      say('progress', { i: s, n: lines.length, text: '⚡ Save đợt ' + round + ' (' + chunk.length + ' dòng)...' });
       if (!clickIn(w, 'Save')) throw new Error('Không thấy nút Save trong Quick New');
       // Lưu xong khi: Quick New đóng, hoặc form trống lại, hoặc lưới Fees có thêm dòng. Có hộp lỗi thì dừng.
       let errText = '';
@@ -424,6 +462,7 @@
       if (!ok) throw new Error('Đã bấm Save nhưng chưa thấy FMS xác nhận – kiểm tra lưới Fees trước khi chạy lại (tránh nhập trùng)');
       doneCount += chunk.length;
       chunk.forEach((l, k) => say('saved', { i: s + k, code: l.code, sec: ((Date.now() - T0) / 1000).toFixed(1), how: 'quick' }));
+      s += chunk.length;
     }
     const bw = batchWin();
     if (bw) clickIn(bw, 'Close');
