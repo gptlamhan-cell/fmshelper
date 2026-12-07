@@ -39,7 +39,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
 #ask{display:none;margin-top:8px;padding:8px;background:#fff0d6;border:2px solid #e8701a;border-radius:6px}
 </style>
 <div id="box">
-  <div class="hd"><span>🟠 SUN-REIGN – Nhập giá FMS</span><span><button id="sync" title="Đồng bộ luật giá">↻</button><button id="x">✕</button></span></div>
+  <div class="hd"><span>🟠 SUN-REIGN – Nhập giá FMS</span><span><label style="color:#fff;font-size:12px;margin-right:8px;cursor:pointer"><input type="checkbox" id="quick" style="width:auto;vertical-align:middle" checked> ⚡ Quick New</label><button id="sync" title="Đồng bộ luật giá">↻</button><button id="x">✕</button></span></div>
   <div class="tabs"><button id="tabS" class="on">💰 Lô thường</button><button id="tabK">📦 Lô gom hàng</button></div>
   <div class="bd" id="kbox" style="display:none">
     <div class="grid">
@@ -182,7 +182,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const idx = result.lines.map((l, i) => i).filter((i) => !result.lines[i].off && !saved.has(i));
     runIdx = idx;
     msg('Đang chạy... đừng bấm vào FMS.');
-    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: {
+    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: $('quick').checked,
       customer: result.customer, rate: result.rate,
       lines: idx.map((i) => { const { baseRef, ...l } = result.lines[i]; return l; }) } }, '*');
   }
@@ -409,7 +409,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   function sendGroup(g, keepOpen) {
     msg(`▶ ${g.label}: nhập ${g.lines.length - g.done} dòng...`);
     const rate = g.rate != null ? g.rate : E.num($('k_rate').value);
-    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { customer: g.customer, rate, lines: g.lines.slice(g.done), keepOpen } }, '*');
+    window.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: $('quick').checked, customer: g.customer, rate, lines: g.lines.slice(g.done), keepOpen } }, '*');
   }
   const keepOpenFor = (gi) => !!krun.opl || gi < krun.groups.length - 1; // còn khách sau → giữ form mở (bấm New)
   function nextGroup() {
@@ -448,5 +448,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const r = await chrome.runtime.sendMessage({ cmd: 'rate' });
     if (r.ok) { $('k_rate').value = r.rate; msg('Tỷ giá bán VCB: ' + fmt(r.rate)); if (kres) kcalc(); } else msg('❌ ' + r.error);
   };
+  chrome.storage.local.get('quick').then((x) => { if (x.quick === false) $('quick').checked = false; });
+  $('quick').onchange = () => chrome.storage.local.set({ quick: $('quick').checked });
   loadRules();
 })();

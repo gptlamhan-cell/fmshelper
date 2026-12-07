@@ -234,6 +234,160 @@
     say('done', { text: '✅ ' + (customer.name || customer.code) + ': nhập ' + lines.length + '/' + lines.length + ' dòng trong ' + sec + ' giây.' });
   }
 
+
+  // =================== ⚡ QUICK NEW (fees/batch_new): điền tối đa 5 dòng rồi Save 1 lần ===================
+  const BATCH_ROWS = 5;
+  function fieldByName(w, name) {
+    return w.Ext.ComponentQuery.query('field').find((f) => f.name === name && f.isVisible(true)) ||
+      w.Ext.ComponentQuery.query('field').find((f) => f.name === name);
+  }
+  const rf = (w, i, n) => fieldByName(w, '[sub_attributes][' + i + ']' + n);
+  function batchWin() {
+    return allWins().find((w) => {
+      try { return /\/fees\/batch_new/.test(w.location.href) && w.document.readyState === 'complete' && w.Ext && w.Ext.isReady && rf(w, 0, 'fee_type_id') && rf(w, 0, 'fee_type_id').rendered; } catch (_) { return false; }
+    });
+  }
+  function feesWin() {
+    return allWins().find((w) => { try { return /\/fees\/index_of_order/.test(w.location.href) && w.Ext; } catch (_) { return false; } });
+  }
+  function setF(f, v) {
+    if (!f) throw new Error('Không thấy ô trong Quick New');
+    if (String(f.getValue() ?? '') === String(v ?? '')) return; // đã đúng → bỏ qua, tránh FMS tính lại
+    f.setValue(v);
+    ['select', 'change', 'blur'].forEach((e) => { try { f.fireEvent(e, f, v); } catch (_) {} });
+  }
+  async function openQuickNew() {
+    let w = batchWin(); if (w) return w;
+    const fw = feesWin();
+    if (!fw) throw new Error('Hãy mở job → Fees trước (cửa sổ có nút Quick New)');
+    const b = fw.Ext.ComponentQuery.query('button').find((x) => x.isVisible(true) && String(x.text || '').trim() === 'Quick New');
+    if (!b) throw new Error('Không thấy nút Quick New');
+    (b.btnEl || b.btnWrap || b.el).dom.click();
+    return until(batchWin, 10000, 'Bấm Quick New nhưng form không mở');
+  }
+  async function pickObj(w, f, cust) {
+    const v = () => rawOf(f).toUpperCase();
+    const ok = () => v() && (v().includes(String(cust.code).toUpperCase()) || v().includes(String(cust.keyword).toUpperCase()));
+    if (ok()) return true;
+    if (f.setRawValue) f.setRawValue(cust.keyword);
+    const code = String(cust.code).toUpperCase();
+    await pickFromGrid(w, f, (r) => JSON.stringify(r.data).toUpperCase().includes(code));
+    return !!(await until(ok, 2500));
+  }
+  // Chép Fee Object/Fee Name từ ô đã chọn sang ô khác (không mở bảng tra); kiểm tra lại cả id lẫn chữ
+  function copyPick(src, dst) {
+    try {
+      const val = src.getValue(), raw = rawOf(src);
+      if (dst.store && src.store && src.findRecordByValue) { const rec = src.findRecordByValue(val); if (rec && dst.store.indexOf(rec) < 0) dst.store.add(rec.copy ? rec.copy() : rec); }
+      dst.setValue(val);
+      if (rawOf(dst) !== raw && dst.setRawValue) dst.setRawValue(raw);
+      ['select', 'change'].forEach((e) => { try { dst.fireEvent(e, dst, val); } catch (_) {} });
+      return String(dst.getValue()) === String(val) && rawOf(dst) === raw;
+    } catch (_) { return false; }
+  }
+  async function pickFeeRow(w, i, code) {
+    const f = rf(w, i, 'fee_type_id');
+    const okRaw = () => rawOf(f).startsWith(code);
+    if (okRaw()) return 'có sẵn';
+    const d = feeCache[code];
+    if (d && d.id != null) {
+      try { f.setValue(d.id); ['select', 'change'].forEach((e) => { try { f.fireEvent(e, f, d.id); } catch (_) {} }); if (String(f.getValue()) === String(d.id) && okRaw()) return 'nhanh'; } catch (_) {}
+      try { f.setValue(null); f.setRawValue(''); } catch (_) {}
+    }
+    const m = (r) => String(r.data.no).padStart(3, '0') === code;
+    if (await pickFromGrid(w, f, m, true) && await until(okRaw, 2500)) return 'bảng tra';
+    throw new Error('Không chọn được phí ' + code + ' ở dòng ' + (i + 1));
+  }
+  const num0 = (f) => Number(f && f.getValue()) || 0;
+  async function cvtRow(w, i, line, rate) {
+    setF(rf(w, i, 'original_usd_unit_price'), line.price);
+    setF(rf(w, i, 'original_usd_unit'), line.qty);
+    const rt = rf(w, i, 'original_usd_exchange_rate'); setF(rt, rate);
+    const up = rf(w, i, 'unit_price');
+    if (await until(() => num0(up) > 0, 400)) return 'FMS';
+    // thử nút/trigger "cvt" của ô tỷ giá dòng đó
+    try { Object.values(rt.getTriggers ? rt.getTriggers() : {}).forEach((t) => t.el && t.el.dom.click()); } catch (_) {}
+    if (await until(() => num0(up) > 0, 600)) return 'FMS';
+    // dự phòng: tự quy đổi đúng công thức cvt (USD × tỷ giá, làm tròn VND), Qty giữ theo USD Qty
+    setF(up, Math.round(line.price * rate)); setF(rf(w, i, 'unit'), line.qty);
+    return 'tự tính';
+  }
+  async function fillRow(w, i, line, cust, rate) {
+    // Fee Object: dòng 0 chọn qua bảng tra (hoặc lấy từ ô Fee Object chung), dòng sau chép từ dòng 0
+    const fo = rf(w, i, 'fee_object_id');
+    if (!rawOf(fo)) {
+      if (i > 0 && copyPick(rf(w, 0, 'fee_object_id'), fo)) {} else if (!(await pickObj(w, fo, cust))) throw new Error('Không chọn được Fee Object ở dòng ' + (i + 1));
+    }
+    const how = await pickFeeRow(w, i, line.code);
+    setF(rf(w, i, 'currency_type'), cust.currency === 'USD' ? 1 : 7);
+    setF(rf(w, i, 'credit_debit_type'), line.ar === false ? 0 : 1);
+    setF(rf(w, i, 'account_type'), cust.accType === 'Foreign Bill' ? 1 : cust.accType === 'Domestic Bill' ? 2 : 0);
+    let conv = '';
+    if (line.mode === 'CVT') conv = await cvtRow(w, i, line, rate);
+    else { setF(rf(w, i, 'unit_price'), line.price); setF(rf(w, i, 'unit'), line.qty); }
+    setF(rf(w, i, 'unit_desc'), line.unit);
+    const vr = rf(w, i, 'vat_tax_rate'), va = rf(w, i, 'vat_tax_amount');
+    if (line.vat > 0) {
+      setF(vr, line.vat);
+      if (!(await until(() => num0(va) > 0, 300))) {
+        const amt = num0(rf(w, i, 'unit_price')) * num0(rf(w, i, 'unit')) * line.vat / 100;
+        setF(va, cust.currency === 'USD' ? Math.round(amt * 100) / 100 : Math.round(amt));
+      }
+    }
+    return { how, conv };
+  }
+  // Kiểm tra từng dòng trước khi Save; sai là KHÔNG Save
+  function verifyRows(w, chunk, cust) {
+    const errs = [];
+    chunk.forEach((l, i) => {
+      const fo = rawOf(rf(w, i, 'fee_object_id')).toUpperCase();
+      if (!fo.includes(String(cust.code).toUpperCase()) && !fo.includes(String(cust.keyword).toUpperCase())) errs.push(`dòng ${i + 1}: Fee Object "${fo}"`);
+      if (!rawOf(rf(w, i, 'fee_type_id')).startsWith(l.code)) errs.push(`dòng ${i + 1}: phí ${rawOf(rf(w, i, 'fee_type_id'))} ≠ ${l.code}`);
+      if (!(num0(rf(w, i, 'unit_price')) > 0)) errs.push(`dòng ${i + 1}: chưa có Unit Price`);
+      if (!(num0(rf(w, i, 'unit')) > 0)) errs.push(`dòng ${i + 1}: chưa có Qty`);
+      if (String(rf(w, i, 'credit_debit_type').getValue()) !== String(l.ar === false ? 0 : 1)) errs.push(`dòng ${i + 1}: AR/AP sai`);
+    });
+    for (let i = chunk.length; i < BATCH_ROWS; i++) if (rawOf(rf(w, i, 'fee_type_id'))) errs.push(`dòng ${i + 1} thừa: ${rawOf(rf(w, i, 'fee_type_id'))}`);
+    return errs;
+  }
+  async function runBatch({ customer, lines, rate, keepOpen }) {
+    stopFlag = false;
+    const T0 = Date.now(); let doneCount = 0; const notes = [];
+    for (let s = 0; s < lines.length; s += BATCH_ROWS) {
+      const chunk = lines.slice(s, s + BATCH_ROWS);
+      let w = await openQuickNew();
+      // Ô Fee Object chung phía trên (nếu FMS tự điền xuống các dòng thì càng nhanh)
+      const top = fieldByName(w, 'fee_object_id');
+      if (top && !rawOf(top)) await pickObj(w, top, customer);
+      for (let i = 0; i < chunk.length; i++) {
+        if (stopFlag) { say('error', { text: 'Đã dừng (chưa Save đợt này)' }); return; }
+        say('progress', { i: s + i, n: lines.length, text: '⚡ Điền ' + chunk[i].code + ' ' + (chunk[i].name || '') });
+        const r = await fillRow(w, i, chunk[i], customer, rate);
+        if (r.conv === 'tự tính') notes.push(chunk[i].code + ' (VND tự quy đổi)');
+      }
+      const errs = verifyRows(w, chunk, customer);
+      if (errs.length) { say('error', { text: '❌ Chưa Save vì:\n• ' + errs.join('\n• ') + '\nBạn sửa tay trong Quick New rồi tự bấm Save.' }); return; }
+      if (!clickIn(w, 'Save')) throw new Error('Không thấy nút Save trong Quick New');
+      // Lưu xong khi form Quick New đóng/ trống lại; có hộp lỗi thì dừng
+      let errText = '';
+      const ok = await until(() => {
+        errText = errorBox(); if (errText) return 'err';
+        const bw = batchWin();
+        if (!bw) return 'closed';
+        if (bw !== w || !rawOf(rf(bw, 0, 'fee_type_id'))) return 'reset';
+        return null;
+      }, 8000);
+      if (ok === 'err') throw new Error('FMS báo: ' + errText.slice(0, 150));
+      if (!ok) throw new Error('Đã bấm Save nhưng chưa thấy FMS xác nhận – kiểm tra lưới Fees trước khi chạy lại (tránh nhập trùng)');
+      doneCount += chunk.length;
+      chunk.forEach((l, k) => say('saved', { i: s + k, code: l.code, sec: ((Date.now() - T0) / 1000).toFixed(1), how: 'quick' }));
+    }
+    const bw = batchWin();
+    if (bw) clickIn(bw, 'Close');
+    const sec = ((Date.now() - T0) / 1000).toFixed(1);
+    say('done', { text: '✅ ' + (customer.name || customer.code) + ': ⚡ nhập ' + doneCount + '/' + lines.length + ' dòng trong ' + sec + ' giây.' + (notes.length ? '\nℹ️ ' + notes.join(', ') : '') });
+  }
+
   // ĐỌC DANH SÁCH HBL ở cuối trang job (chỉ đọc lưới trên màn hình, không gọi API)
   function readHbl() {
     for (const w of allWins()) {
@@ -266,7 +420,7 @@
     if (m.cmd === 'check') { say('check', { ready: !!newFeeWin() }); return; }
     if (m.cmd === 'readHbl') { say('hbl', readHbl()); return; }
     if (m.cmd === 'run') {
-      try { await run(m.payload); } catch (err) { say('error', { text: '❌ ' + err.message }); }
+      try { await (m.payload.quick ? runBatch(m.payload) : run(m.payload)); } catch (err) { say('error', { text: '❌ ' + err.message }); }
     }
   });
 })();

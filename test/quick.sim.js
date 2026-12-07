@@ -1,0 +1,56 @@
+// Mô phỏng form Quick New (fees/batch_new) bằng ExtJS giả để kiểm tra luồng điền + Save
+const { JSDOM } = require('/tmp/node_modules/jsdom'); const fs = require('fs');
+const dom = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only', url: 'https://global.fms.sunmarr.com/fees/batch_new?x=1' });
+const w = dom.window; const saved = [];
+const FEES = [['006','THC',6],['447','D/O CHARGE',447],['665','CLEANING FEE',665],['637','CONTAINER IMBALANCE CHARGE',637],['629','CUSTOMS FEE',629],['419','OCEAN FREIGHT',419]];
+const CUST = [['VN23019','SJS/SODEMA JOINT STOCK COMPANY',23019]];
+let openGrid = null;
+function mkField(name, kind) {
+  const f = { name, rendered: true, v: '', raw: '', isVisible: () => true, getValue() { return this.v; }, getRawValue() { return this.raw; },
+    setValue(v) { this.v = v; if (kind !== 'mt') this.raw = v == null ? '' : String(v); }, setRawValue(r) { this.raw = r; }, fireEvent() {} };
+  if (kind === 'mt') {
+    const data = name.endsWith('fee_type_id') ? FEES.map(([no, n, id]) => ({ no, id, label: no + '/' + n })) : CUST.map(([c, n, id]) => ({ code: c, id, label: c + '/' + n }));
+    f.openGrid = () => { openGrid = { field: f, data }; };
+  }
+  return f;
+}
+const fields = [mkField('fee_group_id','mt'), mkField('fee_object_id','mt'), mkField('original_usd_exchange_rate')];
+for (let i = 0; i < 5; i++) for (const [n, k] of [['fee_object_id','mt'],['fee_type_id','mt'],['unit_price'],['currency_type'],['unit'],['fee_amount'],['vat_tax_rate'],['vat_tax_amount'],['wt_tax_rate'],['wt_tax_amount'],['original_usd_unit_price'],['original_usd_unit'],['original_usd_fee_amount'],['original_usd_exchange_rate'],['credit_debit_type'],['account_type'],['unit_desc']])
+  fields.push(mkField('[sub_attributes][' + i + ']' + n, k));
+const F = (n) => fields.find((f) => f.name === n);
+fields.filter(f=>/credit_debit_type$/.test(f.name)).forEach(f=>f.v=0); // mặc định AP như FMS
+const btn = (text, fn) => ({ text, disabled: false, isVisible: () => true, el: { dom: { click: fn } } });
+const buttons = [btn('Save', () => setTimeout(() => {
+  for (let i = 0; i < 5; i++) { const ft = F('[sub_attributes][' + i + ']fee_type_id'); if (ft.raw) {
+    saved.push([ft.raw, F('[sub_attributes][' + i + ']fee_object_id').raw, F('[sub_attributes][' + i + ']unit_price').v, F('[sub_attributes][' + i + ']unit').v, F('[sub_attributes][' + i + ']credit_debit_type').v, F('[sub_attributes][' + i + ']unit_desc').v, F('[sub_attributes][' + i + ']vat_tax_amount').v]); } }
+  fields.forEach((f) => { if (f.name.startsWith('[sub')) { f.v = /credit_debit_type$/.test(f.name) ? 0 : ''; f.raw = ''; } });
+}, 300)), btn('Close', () => {})];
+function grid() {
+  if (!openGrid) return [];
+  const { field, data } = openGrid;
+  const recs = data.map((d) => ({ data: d }));
+  return [{ isVisible: () => true, getStore: () => ({ isLoading: () => false, getCount: () => recs.length, findBy: (fn) => recs.findIndex(fn), getAt: (i) => recs[i], each: (fn) => recs.forEach(fn) }),
+    ensureVisible() {}, getView: () => ({ getNode: () => ({ querySelector: () => ({}) }) }),
+    fireEvent: (ev, v, td, c, rec) => { field.v = rec.data.id; field.raw = rec.data.label; openGrid = null; } }];
+}
+w.Ext = { isReady: true, ComponentQuery: { query: (s) => s === 'field' ? fields : s === 'button' ? buttons : s === 'gridpanel' ? grid() : s.startsWith('[name=') ? fields.filter(f => f.name === s.slice(6, -1)) : [] } };
+w.eval(fs.readFileSync('extension/filler.js', 'utf8'));
+const msgs = []; w.addEventListener('message', (e) => { if (e.data.src === 'srfms-filler') msgs.push(e.data); });
+const lines = [
+  { code: '419', price: 1100, qty: 1, unit: "40'HQ", vat: 0, mode: 'CVT' },
+  { code: '006', price: 220, qty: 1, unit: "40'HQ", vat: 8, mode: 'CVT' },
+  { code: '447', price: 40, qty: 1, unit: 'SET', vat: 8, mode: 'CVT' },
+  { code: '665', price: 35, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
+  { code: '637', price: 120, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
+  { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' }];
+w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
+const t0 = Date.now();
+(function wait() {
+  const end = msgs.find((m) => m.type === 'done' || m.type === 'error');
+  if (!end && Date.now() - t0 < 60000) return setTimeout(wait, 100);
+  console.log(end && end.text);
+  saved.forEach((r) => console.log(JSON.stringify(r)));
+  const tot = saved.reduce((s, r) => s + r[2] * r[3], 0);
+  console.log('Tổng VND chưa VAT:', tot, tot === 40374850 ? '✓ khớp VN26I0807' : '✗');
+  if (saved.length !== 6 || tot !== 40374850 || saved.some(r => r[4] !== 1)) process.exit(1);
+})();
