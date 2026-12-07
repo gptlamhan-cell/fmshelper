@@ -32,10 +32,13 @@ const btn = (text, fn) => ({ text, disabled: false, isVisible: () => true, el: {
 const buttons = [btn('Save', () => (console.log('SAVE click', new Error().stack.split('\n')[2].trim()), setTimeout(() => {
   let rounds = (globalThis.R = (globalThis.R || 0) + 1); for (let i = 0; i < 14; i++) { const ft = F('[sub_attributes][' + i + ']fee_type_id'); if (ft && (ft.raw || F('[sub_attributes][' + i + ']original_usd_unit_price').v)) {
     saved.push([ft.raw, F('[sub_attributes][' + i + ']fee_object_id').raw, F('[sub_attributes][' + i + ']fee_amount').v, F('[sub_attributes][' + i + ']unit').v, F('[sub_attributes][' + i + ']credit_debit_type').v, F('[sub_attributes][' + i + ']unit_desc').v, F('[sub_attributes][' + i + ']vat_tax_amount').v]); } }
-  // FMS thật (giả định khó nhất): Save xong form vẫn giữ nguyên số liệu, chỉ lưới Fees tăng dòng
+  // FMS thật: hiện hộp "已保存 [ N ] 个费用" (form vẫn giữ nguyên số liệu)
+  msgBox.visible = true; msgBox.n = saved.length - (globalThis.lastN || 0); globalThis.lastN = saved.length;
 }, 300))), btn('Close', () => { fields.forEach((f) => (f.rendered = false)); }),
   btn('cvt', () => cvtAll()),
   btn('Quick New', () => setTimeout(() => fields.forEach((f) => { f.rendered = true; if (f.name.startsWith('[sub')) { f.v = /credit_debit_type$/.test(f.name) ? 0 : ''; f.raw = ''; } }), 200))];
+const msgBox = { visible: false, n: 0, isVisible() { return this.visible; }, msg: { getValue: () => 'Alert\n已保存 [ ' + msgBox.n + ' ] 个费用' },
+  query: () => [{ text: 'OK', isVisible: () => true, el: { dom: { click: () => { msgBox.visible = false; } } } }], close() { this.visible = false; } };
 const feesGrid = { isVisible: () => true, getColumns: () => [{ text: 'Fee Name' }], getStore: () => ({ getCount: () => saved.length, isLoading: () => false, findBy: () => -1 }) };
 function grid() {
   if (!openGrid) return [feesGrid];
@@ -52,7 +55,7 @@ function grid() {
       if (field.name === 'fee_object_id') for (let i = 0; i < 5; i++) if (F('[sub_attributes][' + i + ']fee_type_id').raw) { const t = F('[sub_attributes][' + i + ']fee_object_id'); t.v = field.v; t.raw = field.raw; }
     } }];
 }
-w.Ext = { isReady: true, ComponentQuery: { query: (s) => s === 'field' ? fields : s === 'button' ? buttons : s === 'gridpanel' ? grid() : s.startsWith('[name=') ? fields.filter(f => f.name === s.slice(6, -1)) : [] } };
+w.Ext = { isReady: true, ComponentQuery: { query: (s) => s === 'field' ? fields : s === 'button' ? buttons : s === 'gridpanel' ? grid() : s === 'messagebox' ? [msgBox].filter((m) => m.visible) : s.startsWith('[name=') ? fields.filter(f => f.name === s.slice(6, -1)) : [] } };
 // trong mô phỏng chỉ có 1 cửa sổ: cho cửa sổ Fees trùng với cửa sổ hiện tại
 w.eval(fs.readFileSync('extension/filler.js', 'utf8').replace('/\\/fees\\/index_of_order/', '/batch_new/'));
 const msgs = []; w.addEventListener('message', (e) => { if (e.data.src === 'srfms-filler') msgs.push(e.data); });
@@ -63,7 +66,8 @@ const lines = [
   { code: '665', price: 35, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
   { code: '637', price: 120, qty: 1, unit: 'CONT', vat: 8, mode: 'CVT' },
   { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' },
-  { code: '282', price: 11.35, qty: 2.645, unit: 'CBM', vat: 8, mode: 'CVT' }];  // giá & CBM lẻ
+  { code: '282', price: 11.35, qty: 2.645, unit: 'CBM', vat: 8, mode: 'CVT' },  // giá & CBM lẻ
+  ...Array.from({ length: 9 }, (_, k) => ({ code: '629', price: 100000 * (k + 1), qty: 1, unit: 'SET', vat: 8, mode: 'VND' }))]; // tổng 16 dòng → 2 đợt
 w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, template: 'VN20/LYY', customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
 const t0 = Date.now();
 (function wait() {
@@ -73,6 +77,6 @@ const t0 = Date.now();
   saved.forEach((r) => console.log(JSON.stringify(r)));
   const tot = saved.reduce((s, r) => s + r[2], 0);
   console.log('Số lần Save:', globalThis.R);
-  console.log('Tổng VND chưa VAT:', tot, tot === 41156566 ? '✓ khớp' : '✗ cần 41156566');
-  if (saved.length !== 7 || tot !== 41156566 || saved.some(r => r[4] !== 1)) process.exit(1);
+  console.log('Tổng VND chưa VAT:', tot, tot === 45656566 ? '✓ khớp' : '✗ cần 45656566');
+  if (saved.length !== 16 || tot !== 45656566 || saved.some(r => r[4] !== 1)) process.exit(1);
 })();

@@ -145,6 +145,25 @@
     return '';
   }
 
+  // Hộp thông báo "已保存 [ N ] 个费用" (đã lưu N phí) của FMS → trả về N; không phải thì null
+  function savedCount(text) {
+    const m = /已保存\s*\[?\s*(\d+)\s*\]?\s*个费用/.exec(String(text || '')) || /saved\s*\[?\s*(\d+)/i.exec(String(text || ''));
+    return m ? +m[1] : null;
+  }
+  // Bấm OK để đóng hộp thông báo đang mở
+  function closeMsgBox() {
+    for (const w of allWins()) {
+      try {
+        const box = w.Ext && w.Ext.ComponentQuery.query('messagebox').find((m) => m.isVisible(true));
+        if (!box) continue;
+        const b = box.query('button').find((x) => x.isVisible(true) && /^(OK|确定|Yes)$/i.test(String(x.text || '').trim()));
+        if (b) b.el.dom.click(); else box.close();
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   async function ensureFeeObject(w, cust) {
     const f = field(w, 'fee_object_id');
     const ok = () => { const v = rawOf(f).toUpperCase(); return v && (v.includes(String(cust.code).toUpperCase()) || v.includes(String(cust.keyword).toUpperCase())); };
@@ -249,6 +268,7 @@
     const g = fieldByName(w, 'fee_group_id');
     if (!g || !tpl) return false;
     const before = rowCount(w);
+    if (rawOf(g).toUpperCase().includes(tpl.toUpperCase()) && before > BATCH_ROWS) return true; // template đã có sẵn trên form
     if (!rawOf(g).toUpperCase().includes(tpl.toUpperCase())) {
       if (g.setRawValue) g.setRawValue(tpl.split(/[ /-]/)[1] || tpl);
       const T = tpl.toUpperCase();
@@ -542,8 +562,10 @@
       if (!clickIn(w, 'Save')) throw new Error('Không thấy nút Save trong Quick New');
       // Lưu xong khi: Quick New đóng, hoặc form trống lại, hoặc lưới Fees có thêm dòng. Có hộp lỗi thì dừng.
       let errText = '';
+      let nSaved = null;
       const ok = await until(() => {
-        errText = errorBox(); if (errText) return 'err';
+        errText = errorBox();
+        if (errText) { nSaved = savedCount(errText); return nSaved != null ? 'msg' : 'err'; } // "已保存 [N] 个费用" = lưu thành công
         const bw = batchWin();
         if (!bw) return 'closed';
         const firstUsed = slots.findIndex((x) => x);
@@ -552,6 +574,10 @@
         return null;
       }, 8000);
       if (ok === 'err') throw new Error('FMS báo: ' + errText.slice(0, 150));
+      if (ok === 'msg') {
+        closeMsgBox(); await until(() => !errorBox(), 2000);
+        if (nSaved !== chunk.length) throw new Error(`FMS báo đã lưu ${nSaved} phí nhưng đợt này có ${chunk.length} dòng – kiểm tra lưới Fees trước khi chạy tiếp`);
+      }
       if (!ok) throw new Error('Đã bấm Save nhưng chưa thấy FMS xác nhận – kiểm tra lưới Fees trước khi chạy lại (tránh nhập trùng)');
       doneCount += chunk.length;
       chunk.forEach((l, k) => say('saved', { i: s + k, code: l.code, sec: ((Date.now() - T0) / 1000).toFixed(1), how: 'quick' }));
