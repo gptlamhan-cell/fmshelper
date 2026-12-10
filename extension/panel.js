@@ -331,7 +331,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       <td><select data-h="${i}" style="width:150px"><option value="">— chọn —</option>${opts.map((o) => `<option value="${o.id}" ${o.id === h.shipper ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select></td>
       <td>${termOf(h.shipper)}</td><td>${h.pkgs}</td><td>${fmt(h.kgs)}</td>
       <td><input data-c="${i}" value="${h.cbm}" style="width:62px"></td></tr>`).join('');
-    const inf = [['mbl', 'MBL'], ['carrier', 'Hãng tàu'], ['vessel', 'Tàu'], ['voyage', 'Chuyến'], ['etd', 'ETD'], ['eta', 'ETA'], ['pol', 'POL'], ['pod', 'POD'], ['cntrNo', 'Số cont']];
+    const inf = [['mbl', 'MBL'], ['vessel', 'Tàu'], ['voyage', 'Chuyến'], ['etd', 'ETD'], ['eta', 'ETA'], ['pol', 'POL'], ['pod', 'POD'], ['cntrNo', 'Số cont']];
     const infHtml = khbls.length ? `<h4>THÔNG TIN LÔ <span class="small">(đọc từ FMS – sửa được)</span></h4><div class="grid">${inf.map(([k, t]) =>
       `<div><label>${t}</label><input data-inf="${k}" value="${esc(kinfo[k] || '')}" ${kinfo[k] ? '' : 'placeholder="không thấy – nhập tay"'}></div>`).join('')}</div>` : '';
     $('k_hbl').innerHTML = infHtml + (khbls.length ? `<h4>A. HBL LIST (${khbls.length} HBL)</h4><table><tr><th>HBL</th><th>Remark</th><th>Shipper</th><th>Term</th><th>Kiện</th><th>KGS</th><th>CBM</th></tr>${rows}</table>` : '');
@@ -428,11 +428,11 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const data = {
       sheetUrl: link, name, overwrite,
       title: `COST TO OPL — ${job} | ${isLcl ? 'LCL CFS-CFS ' + kres.totCBM + ' CBM' : 'CFS-CY CONSOL ' + cont} | ${polName}${pod ? ' → ' + pod : ''}`,
-      info: [['JOB', job, 'CONTAINER', cont], ['MBL', kinfo.mbl || '', 'CARRIER', kinfo.carrier || ''],
+      info: [['JOB', job, 'CONTAINER', cont], ['MBL', kinfo.mbl || '', 'CONTAINER NO', kinfo.cntrNo || ''],
         ['VESSEL / VOY', [kinfo.vessel, kinfo.voyage].filter(Boolean).join(' / '), 'POL → POD', [kinfo.pol, kinfo.pod].filter(Boolean).join(' → ')],
         ['ETD', kinfo.etd || '', 'ETA', kinfo.eta || ''],
-        ['CONTAINER NO', kinfo.cntrNo || '', 'HBL', khbls.length],
-        ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', '', '']],
+        
+        ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', 'HBL', khbls.length]],
       hbls: khbls.map((h) => ({ hbl: h.hbl, shipper: h.shipper, term: termOf(h.shipper), pkgs: h.pkgs, kgs: h.kgs, cbm: h.cbm })),
       B: kres.B.filter((l) => !l.off).map((l, _, arr) => ({ key: l.key, label: l.label, price: l.price, qty: l.qty, qtyF: l.qtyF, unit: l.unit, lo: l.lo, hi: l.hi, note: l.note, pct: l.pct,
         pctOfKeys: l.pctOfKeys && l.pctOfKeys.filter((k) => arr.some((x) => x.key === k)) })),
