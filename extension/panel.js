@@ -503,7 +503,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   $('k_pol').onchange = () => { fillModes(); resetEdits(); kres = null; renderConsol(); };
   $('k_mode').onchange = () => { resetEdits(); kres = null; renderConsol(); };
   $('k_route').onchange = () => { resetEdits(); fillPols(); khbls = khbls.map((h) => ({ ...h, shipper: K.matchShipper(rules, $('k_route').value, h.remark) })); kres = null; renderHbl(); renderConsol(); };
-  $('k_read').onclick = () => { msg('Đang đọc bảng HBL...'); window.postMessage({ src: 'srfms-panel', cmd: 'readHbl' }, '*'); };
+  $('k_read').onclick = () => { msg('Đang đọc HBL + thông tin lô (tự mở hộp Containers)...'); window.postMessage({ src: 'srfms-panel', cmd: 'readHbl' }, '*'); };
   $('k_calc').onclick = kcalc;
   $('k_getRate').onclick = async () => {
     const r = await chrome.runtime.sendMessage({ cmd: 'rate' });
