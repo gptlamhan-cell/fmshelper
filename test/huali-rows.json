@@ -165,7 +165,7 @@
    "ISA EXW – Customs 50 + Trucking 70 + FSC tính vào OPL",
    "ISA",
    "EXW",
-   "ISA",
+   "ISA; 德威; TANTEC; TAN TEC",
    ""
   ],
   [
@@ -376,6 +376,20 @@
    "XINXIANG",
    "FOB",
    "XINXIANG; 金岚; XIN XIANG",
+   ""
+  ],
+  [
+   "HUALI",
+   "PAIHO (không thu)",
+   "PAIHO",
+   "VN25192",
+   "VN",
+   "VND",
+   "Freight Invoice",
+   "HCM – FCA, không thu shipper (khác PAIHONG)",
+   "PAIHO",
+   "FCA",
+   "PAIHO",
    ""
   ]
  ],

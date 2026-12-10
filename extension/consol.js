@@ -22,8 +22,12 @@
   function matchShipper(rules, route, remark) {
     const R = norm(remark);
     if (!R) return '';
-    const hits = (rules.KHACH || []).filter((k) => up(k.ma_luong) === up(route) && up(k.shipper) && kwList(k).some((kw) => R.includes(kw)));
-    const ids = [...new Set(hits.map((k) => up(k.shipper)))];
+    const hits = (rules.KHACH || []).filter((k) => up(k.ma_luong) === up(route) && up(k.shipper))
+      .map((k) => ({ id: up(k.shipper), kws: kwList(k).filter((kw) => R.includes(kw)) })).filter((h) => h.kws.length);
+    // từ khoá ngắn nằm trong từ khoá dài hơn của shipper khác (vd PAIHO trong PAIHONG) → bỏ, ưu tiên khớp dài hơn
+    const all = hits.flatMap((h) => h.kws.map((kw) => ({ id: h.id, kw })));
+    const keep = hits.filter((h) => h.kws.some((kw) => !all.some((o) => o.id !== h.id && o.kw.length > kw.length && o.kw.includes(kw))));
+    const ids = [...new Set(keep.map((h) => h.id))];
     return ids.length === 1 ? ids[0] : ''; // 0 hoặc nhiều kết quả → để người dùng chọn
   }
 

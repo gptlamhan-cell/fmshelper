@@ -118,3 +118,12 @@ console.log('OK HUALI – tất cả test đạt');
   ok4(r.fobRuns.length === 1 && r.fobRuns[0].customer.code === 'VN25267', 'fob run');
   console.log('OK shipper mới: C XINXIANG 150, NET', r.net);
 }
+
+// PAIHO ≠ PAIHONG; ISA = 德威 = TANTEC
+{
+  const ok5 = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const mm = (t) => C.matchShipper(rules, 'HUALI', t);
+  ok5(mm('PAIHO') === 'PAIHO' && mm('PAIHONG') === 'PAIHONG' && mm('PAIHO 123') === 'PAIHO' && mm('百宏') === 'PAIHONG', 'PAIHO/PAIHONG ' + [mm('PAIHO'), mm('PAIHONG')]);
+  ok5(mm('德威') === 'ISA' && mm('TANTEC') === 'ISA' && mm('Tan Tec') === 'ISA', 'ISA alias');
+  console.log('OK PAIHO/PAIHONG + ISA alias');
+}
