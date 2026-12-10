@@ -605,8 +605,13 @@
       out.mbl = get(/^M\.?B\/?L\s*(Code|No)/i) || get(/^MBL/i);
       out.vessel = get(/^(Mother\s*)?Vessel/i) || get(/^Feeder/i);
       out.voyage = get(/^Voy/i);
-      out.etd = get(/^ETD/i);
-      out.carrier = get(/^(Carrier|Shipping\s*Line|Ship\s*Line|Liner|Shipping\s*Company)/i);
+      out.etd = get(/^(ETD|Shipping\s*Date)/i);
+      out.eta = get(/^ETA/i);
+      const port = (v) => v.replace(/^\d+\s*\//, '').trim(); // "1028/HAIPHONG" → HAIPHONG
+      out.pol = port(get(/^POL$/i) || get(/^Port\s*Name\s*of\s*Loading/i));
+      out.pod = port(get(/^POD$/i) || get(/^Port\s*Name\s*of\s*Destination/i));
+      const cf = get(/^(Carrier|Liner|Shipping\s*Line|Ship\s*Line)/i); // vd "SJL/CONG TY TNHH SITC ..." → lấy phần sau dấu /
+      out.carrierFull = cf.replace(/^[^/]{1,12}\//, '').trim();
       out.cntrNo = get(/^(Container|Cntr|CTNR)\s*No/i);
       // bảng container (nếu có): số cont + loại cont
       const cg = w.Ext.ComponentQuery.query('gridpanel').find((g) => (g.getColumns ? g.getColumns() : []).some((c) => /^(Container|Cntr|CTNR)\s*No/i.test(String(c.text || '').trim())));
@@ -618,7 +623,7 @@
         if (nos.length) out.cntrNo = nos.join(', ');
         if (types.length) { out.c20 = types.filter((t) => /^\s*20/.test(t)).length; out.c40 = types.filter((t) => /^\s*40|^\s*45/.test(t)).length; }
       }
-      if (!out.carrier && out.mbl) out.carrier = CARRIER_BY_PREFIX[out.mbl.slice(0, 4).toUpperCase()] || '';
+      out.carrier = (out.mbl && CARRIER_BY_PREFIX[out.mbl.slice(0, 4).toUpperCase()]) || out.carrierFull || '';
       return out;
     };
     const wins = [prefer, ...allWins()].filter((w, i, a) => w && a.indexOf(w) === i);

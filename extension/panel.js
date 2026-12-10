@@ -331,7 +331,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       <td><select data-h="${i}" style="width:150px"><option value="">— chọn —</option>${opts.map((o) => `<option value="${o.id}" ${o.id === h.shipper ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select></td>
       <td>${termOf(h.shipper)}</td><td>${h.pkgs}</td><td>${fmt(h.kgs)}</td>
       <td><input data-c="${i}" value="${h.cbm}" style="width:62px"></td></tr>`).join('');
-    const inf = [['mbl', 'MBL'], ['vessel', 'Tàu'], ['voyage', 'Chuyến'], ['etd', 'ETD'], ['carrier', 'Hãng tàu'], ['cntrNo', 'Số cont']];
+    const inf = [['mbl', 'MBL'], ['carrier', 'Hãng tàu'], ['vessel', 'Tàu'], ['voyage', 'Chuyến'], ['etd', 'ETD'], ['eta', 'ETA'], ['pol', 'POL'], ['pod', 'POD'], ['cntrNo', 'Số cont']];
     const infHtml = khbls.length ? `<h4>THÔNG TIN LÔ <span class="small">(đọc từ FMS – sửa được)</span></h4><div class="grid">${inf.map(([k, t]) =>
       `<div><label>${t}</label><input data-inf="${k}" value="${esc(kinfo[k] || '')}" ${kinfo[k] ? '' : 'placeholder="không thấy – nhập tay"'}></div>`).join('')}</div>` : '';
     $('k_hbl').innerHTML = infHtml + (khbls.length ? `<h4>A. HBL LIST (${khbls.length} HBL)</h4><table><tr><th>HBL</th><th>Remark</th><th>Shipper</th><th>Term</th><th>Kiện</th><th>KGS</th><th>CBM</th></tr>${rows}</table>` : '');
@@ -343,6 +343,9 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     if (!m.ok) return msg('❌ ' + m.error);
     $('k_job').value = m.job || $('k_job').value;
     kinfo = m.info || {};
+    // tự chọn POL theo cảng đi đọc từ FMS
+    const polCode = /HAI\s*PHONG/i.test(kinfo.pol || '') ? 'HPH' : /HO\s*CHI\s*MINH|HOCHIMINH|CAT\s*LAI|SAIGON/i.test(kinfo.pol || '') ? 'HCM' : /DA\s*NANG/i.test(kinfo.pol || '') ? 'DAD' : '';
+    if (polCode && polCode !== $('k_pol').value && [...$('k_pol').options].some((o) => o.value === polCode)) { $('k_pol').value = polCode; $('k_pol').onchange && $('k_pol').onchange(); }
     if (kinfo.c20 + kinfo.c40 > 0) { $('k_c20').value = kinfo.c20; $('k_c40').value = kinfo.c40; }
     khbls = m.rows.map((r) => ({ ...r, shipper: K.matchShipper(rules, $('k_route').value, r.remark) }));
     const miss = khbls.filter((h) => !h.shipper).length;
@@ -419,14 +422,15 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const c20 = +$('k_c20').value || 0, c40 = +$('k_c40').value || 0;
     const cont = [c20 ? c20 + '×20DC' : '', c40 ? c40 + '×40HQ' : ''].filter(Boolean).join(' + ');
     const polName = { HCM: 'HOCHIMINH', HPH: 'HAIPHONG', DAD: 'DANANG' }[pol] || pol;
-    const pod = st['POD_' + route] || '';
+    const pod = st['POD_' + route] || (kinfo.pod || '').replace(/,.*$/, '');
     const isLcl = kres.mode === 'LCL';
     const name = altName || ((isLcl ? '[LCL] ' : '') + 'COST ' + pol + ' ' + job.replace(/^VN\d{2}[A-Z]/, ''));
     const data = {
       sheetUrl: link, name, overwrite,
       title: `COST TO OPL — ${job} | ${isLcl ? 'LCL CFS-CFS ' + kres.totCBM + ' CBM' : 'CFS-CY CONSOL ' + cont} | ${polName}${pod ? ' → ' + pod : ''}`,
       info: [['JOB', job, 'CONTAINER', cont], ['MBL', kinfo.mbl || '', 'CARRIER', kinfo.carrier || ''],
-        ['VESSEL / VOY', [kinfo.vessel, kinfo.voyage].filter(Boolean).join(' / '), 'ETD', kinfo.etd || ''],
+        ['VESSEL / VOY', [kinfo.vessel, kinfo.voyage].filter(Boolean).join(' / '), 'POL → POD', [kinfo.pol, kinfo.pod].filter(Boolean).join(' → ')],
+        ['ETD', kinfo.etd || '', 'ETA', kinfo.eta || ''],
         ['CONTAINER NO', kinfo.cntrNo || '', 'HBL', khbls.length],
         ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', '', '']],
       hbls: khbls.map((h) => ({ hbl: h.hbl, shipper: h.shipper, term: termOf(h.shipper), pkgs: h.pkgs, kgs: h.kgs, cbm: h.cbm })),

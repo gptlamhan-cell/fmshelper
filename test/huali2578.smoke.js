@@ -20,9 +20,9 @@ const posted = []; w.postMessage = (m) => posted.push(m);
   await new Promise((r) => setTimeout(r, 50));
   const root = w.document.documentElement.lastChild.shadowRoot; const $ = (id) => root.getElementById(id);
   const ch = (el, v) => { if (v !== undefined) el.value = v; el.dispatchEvent(new w.Event('change')); };
-  $('tabK').click(); ch($('k_route'), 'HUALI'); ch($('k_pol'), 'HPH'); ch($('k_mode'), 'CFS-CY');
+  $('tabK').click(); ch($('k_route'), 'HUALI'); ch($('k_pol'), 'HCM'); ch($('k_mode'), 'CFS-CY');
   $('k_c20').value = '0'; $('k_c40').value = '1'; $('k_fsc').value = '10'; $('k_rate').value = '26160';
-  w.dispatchEvent(new w.MessageEvent('message', { data: { src: 'srfms-filler', type: 'hbl', ok: true, job: 'VN26E2578', info: { mbl: 'SITGHPJT606816', carrier: 'SITC', vessel: 'SITC HAKATA', voyage: '2512S', etd: '2026-12-12', cntrNo: 'SITU1234567', c20: 0, c40: 1 },
+  w.dispatchEvent(new w.MessageEvent('message', { data: { src: 'srfms-filler', type: 'hbl', ok: true, job: 'VN26E2578', info: { mbl: 'SITGHPJT606816', carrier: 'SITC', vessel: 'SITC HAKATA', voyage: '2512S', etd: '2026-12-12', cntrNo: 'SITU1234567', pol: 'HAIPHONG', pod: 'JAKARTA', c20: 0, c40: 1 },
     rows: [{ sub: 'VN26E2578-1', hbl: 'VN26E2578-1', pkgs: 687, kgs: 7920.28, cbm: 55.29, remark: '宝尊' }, { sub: 'x', hbl: 'VN26E2567-4', pkgs: 51, kgs: 461.42, cbm: 4.9, remark: '百年和' }] } }));
   $('k_calc').click();
   ch(root.querySelector('[data-m="L:OCEAN FREIGHT:40"]'), '1250');
