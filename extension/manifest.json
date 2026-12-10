@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SUN-REIGN FMS Helper",
-  "version": "0.9.2",
+  "version": "1.0.0",
   "description": "Tính giá bán theo luật trong Google Sheet và tự điền dòng phí vào FMS.",
   "permissions": ["storage"],
   "host_permissions": [

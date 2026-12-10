@@ -45,6 +45,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     <div class="grid">
       <div><label>Luồng</label><select id="k_route"></select></div>
       <div><label>Cảng đi (POL)</label><select id="k_pol"></select></div>
+      <div><label>Kiểu lô</label><select id="k_mode"></select></div>
       <div><label>Job</label><input id="k_job" placeholder="tự đọc từ FMS"></div>
       <div><label>Số 20'DC</label><input id="k_c20" type="number" value="0" min="0"></div>
       <div><label>Số 40'HQ</label><input id="k_c40" type="number" value="1" min="0"></div>
@@ -148,10 +149,11 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   }
   function onEdit(e) {
     const el = e.target, l = result.lines[+el.dataset.i], k = el.dataset.k;
-    if (k === 'on') l.off = !el.checked;
+    if (k === 'on') { l.off = !el.checked; if (l.pctBase) l.userOff = l.off; }
     else if (k === 'unit') l.unit = el.value.trim();
     else {
       l[k] = E.num(el.value);
+      if (k === 'price' && l.optional) l.off = l.price == null; // điền giá dòng tuỳ chọn → tự tick
       if (l[k] != null && /^(Nhập giá|Thiếu giá|Thiếu tỷ giá)/.test(l.need) && l.price != null && (l.mode !== 'CVT' || result.rate)) l.need = '';
     }
     E.applyPct(result.lines); recalcTotals(); render();
@@ -274,10 +276,11 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       <button class="btn" id="mstop">⏸ Dừng</button>`;
     root.querySelectorAll('[data-g]').forEach((el) => el.addEventListener('change', (e) => {
       const g = mres[+el.dataset.g].res, l = g.lines[+el.dataset.i], k = el.dataset.k;
-      if (k === 'on') l.off = !el.checked;
+      if (k === 'on') { l.off = !el.checked; if (l.pctBase) l.userOff = l.off; }
       else if (k === 'unit') l.unit = el.value.trim();
       else {
         l[k] = E.num(el.value);
+        if (k === 'price' && l.optional) l.off = l.price == null;
         if (l[k] != null && /^(Nhập giá|Thiếu giá|Thiếu tỷ giá)/.test(l.need) && l.price != null && (l.mode !== 'CVT' || g.rate)) l.need = '';
       }
       E.applyPct(g.lines); renderMulti();
@@ -293,7 +296,8 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   $('mcalc').onclick = mcalc;
 
   // =================== 📦 LÔ GOM HÀNG ===================
-  let kres = null, khbls = [], kmanual = {}, ksheet = null, krun = null;
+  let kres = null, khbls = [], kmanual = {}, koff = {}, kfob = {}, ksheet = null, krun = null;
+  const resetEdits = () => { kmanual = {}; koff = {}; kfob = {}; };
   const setTab = (k) => {
     $('kbox').style.display = k ? 'block' : 'none'; $('sbox').style.display = k ? 'none' : 'block';
     $('tabK').className = k ? 'on' : ''; $('tabS').className = k ? '' : 'on';
@@ -307,6 +311,12 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const r = $('k_route').value;
     const pols = rules ? [...new Set((rules.CONSOL_PHI || []).filter((x) => String(x.ma_luong).toUpperCase() === r).map((x) => String(x.pol || '').toUpperCase()).filter(Boolean))] : [];
     $('k_pol').innerHTML = pols.map((x) => `<option>${x}</option>`).join('');
+    fillModes();
+  }
+  function fillModes() {
+    const ms = rules ? K.listModes(rules, $('k_route').value, $('k_pol').value) : [];
+    const label = { 'CFS-CY': 'CFS-CY (đóng cont gom)', LCL: 'LCL (CFS-CFS, hàng lẻ)' };
+    $('k_mode').innerHTML = (ms.length ? ms : ['CFS-CY']).map((x) => `<option value="${x}">${label[x] || x}</option>`).join('');
   }
   const shipOpts = () => rules ? E.listShippers(rules, $('k_route').value) : [];
   const termOf = (sid) => {
@@ -330,30 +340,38 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     khbls = m.rows.map((r) => ({ ...r, shipper: K.matchShipper(rules, $('k_route').value, r.remark) }));
     const miss = khbls.filter((h) => !h.shipper).length;
     msg(`📥 Đọc ${khbls.length} HBL của ${m.job || 'job'}` + (miss ? ` – ${miss} HBL chưa nhận ra shipper, hãy chọn tay (ô đỏ)` : ' – đã nhận ra đủ shipper'));
-    kres = null; ksheet = null; renderHbl(); renderConsol();
+    kres = null; ksheet = null; resetEdits(); renderHbl(); renderConsol();
   }
   function kcalc() {
     if (!rules) return msg('Chưa có luật giá – bấm ↻');
     if (!khbls.length) return msg('Chưa có HBL – bấm "Đọc HBL từ FMS"');
-    kres = K.calcConsol(rules, { route: $('k_route').value, pol: $('k_pol').value, c20: $('k_c20').value, c40: $('k_c40').value,
-      fsc: $('k_fsc').value, rate: $('k_rate').value, hbls: khbls, manual: kmanual });
+    kres = K.calcConsol(rules, { route: $('k_route').value, pol: $('k_pol').value, mode: $('k_mode').value, c20: $('k_c20').value, c40: $('k_c40').value,
+      fsc: $('k_fsc').value, rate: $('k_rate').value, hbls: khbls, manual: kmanual, off: koff, fobEdits: kfob });
     ksheet = null; msg(''); renderConsol();
   }
   function renderConsol() {
     if (!kres) { $('k_out').innerHTML = ''; return; }
-    const B = kres.B.map((l) => `<tr class="${l.price == null ? 'need' : ''}"><td>${esc(l.label)}</td>
+    const B = kres.B.map((l) => `<tr class="${l.price == null && !l.off ? 'need' : ''}" style="${l.off ? 'opacity:.45' : ''}">
+      <td><input type="checkbox" data-bo="${esc(l.key)}" style="width:auto" ${l.off ? '' : 'checked'}></td><td>${esc(l.label)}${l.optional ? ' <span class="small">(tuỳ chọn)</span>' : ''}</td>
       <td><input data-m="${esc(l.key)}" value="${l.price ?? ''}" ${l.pctOfKeys ? 'disabled' : ''} style="width:80px"></td>
-      <td>${fmt(l.qty)}</td><td>${l.unit}</td><td><b>${fmt(l.amount)}</b></td><td class="small">${esc(l.note)}</td></tr>`).join('');
-    const C = kres.C.map((c) => `<tr><td>${esc(c.name)}</td><td>${fmt(c.cbm)}</td><td>${fmt(c.perCbm)}</td><td>${fmt(c.perSet)}</td><td><b>${fmt(c.total)}</b></td><td class="small">${esc(c.note)}</td></tr>`).join('');
+      <td>${fmt(l.qty)}</td><td>${l.unit}</td><td><b>${l.off ? '–' : fmt(l.amount)}</b></td><td class="small">${esc(l.note)}</td></tr>`).join('');
+    const C = kres.C.map((c) => {
+      const run = kres.fobRuns.find((f) => f.shipper === c.shipper);
+      const det = run ? run.lines.map((l, i) => `<tr style="${l.off ? 'opacity:.45' : ''}"><td></td>
+        <td colspan="2"><input type="checkbox" data-fo="${esc(c.shipper)}|${i}" style="width:auto" ${l.off ? '' : 'checked'}> ${esc(l.code)} ${esc(l.label || l.name)}${l.optional ? ' <span class="small">(tuỳ chọn)</span>' : ''}</td>
+        <td><input data-fp="${esc(c.shipper)}|${i}" value="${l.price ?? ''}" ${l.pctBase ? 'disabled' : ''} style="width:70px"> ${l.priceCur}</td>
+        <td>× ${fmt(l.qty)} ${esc(l.unit)}</td><td class="small">${esc(l.need || l.note || '')}</td></tr>`).join('') : '';
+      return `<tr><td><b>${esc(c.shipper)}</b> <span class="small">${esc(c.term)}</span></td><td>${fmt(c.cbm)}</td><td>${fmt(c.perCbm)}</td><td>${fmt(c.perSet)}</td><td><b>${fmt(c.total)}</b></td><td class="small">${esc(c.note)}</td></tr>${det}`;
+    }).join('');
     // vấn đề chặn: thiếu giá B, thiếu mã phí/mã khách ở dòng FMS của shipper FOB
     const needs = [...kres.need];
-    kres.fobRuns.forEach((f) => f.lines.forEach((l) => { if (l.need) needs.push(`${f.shipper}: ${l.label || l.code} – ${l.need}`); }));
+    kres.fobRuns.forEach((f) => f.lines.forEach((l) => { if (l.need && !l.off) needs.push(`${f.shipper}: ${l.label || l.code} – ${l.need}`); }));
     if (!E.num($('k_rate').value) && kres.fobRuns.length) needs.push('Thiếu tỷ giá VCB (để nhập VND cho shipper FOB)');
     kres.blockers = [...new Set(needs)];
     const net = kres.net, o = kres.oplRun && kres.oplRun.lines[0];
     $('k_out').innerHTML = `
-      <h4>B. COST TO OPL (USD)</h4><table><tr><th>Phí</th><th>Đơn giá</th><th>Qty</th><th>Unit</th><th>Thành tiền</th><th>Cơ sở</th></tr>${B}
-      <tr><td><b>SUBTOTAL (B)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalB)}</b></td><td></td></tr></table>
+      <h4>B. COST TO OPL (USD) – ${esc(kres.mode)}</h4><table><tr><th></th><th>Phí</th><th>Đơn giá</th><th>Qty</th><th>Unit</th><th>Thành tiền</th><th>Cơ sở</th></tr>${B}
+      <tr><td></td><td><b>SUBTOTAL (B)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalB)}</b></td><td></td></tr></table>
       ${C ? `<h4>C. THU HỘ – shipper FOB (trừ khỏi B)</h4><table><tr><th>Shipper</th><th>CBM</th><th>USD/CBM</th><th>Theo bộ</th><th>Tổng</th><th>Cơ sở</th></tr>${C}
       <tr><td><b>TOTAL (C)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalC)}</b></td><td></td></tr></table>` : ''}
       <div class="net">NET = (B) − (C) = USD ${fmt(net)} → ${net >= 0 ? 'AR thu' : 'AP trả'} OPLTXG · 1 dòng OCEAN FREIGHT (${o ? o.unit : ''})</div>
@@ -361,7 +379,19 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       <button class="btn" id="k_sheet" ${kres.need.length ? 'disabled' : ''}>① Tạo sheet COST</button>
       <button class="btn red" id="k_run" ${ksheet && !kres.blockers.length ? '' : 'disabled'}>② Nhập FMS (shipper FOB → OPL)</button>
       ${ksheet ? `<div class="small">✅ Đã tạo sheet: <a href="${ksheet.url}" target="_blank">${esc(ksheet.name)}</a> (NET trên sheet: ${fmt(ksheet.net)})</div>` : ''}`;
-    root.querySelectorAll('[data-m]').forEach((el) => el.onchange = () => { kmanual[el.dataset.m] = E.num(el.value); kcalc(); });
+    root.querySelectorAll('[data-m]').forEach((el) => el.onchange = () => {
+      const v = E.num(el.value); kmanual[el.dataset.m] = v;
+      const l = kres.B.find((x) => x.key === el.dataset.m);
+      if (l && l.optional) koff[l.key] = v == null; // điền giá dòng tuỳ chọn → tự tick
+      kcalc();
+    });
+    root.querySelectorAll('[data-bo]').forEach((el) => el.onchange = () => { koff[el.dataset.bo] = !el.checked; kcalc(); });
+    root.querySelectorAll('[data-fo]').forEach((el) => el.onchange = () => { const k = el.dataset.fo; kfob[k] = { ...(kfob[k] || {}), off: !el.checked }; kcalc(); });
+    root.querySelectorAll('[data-fp]').forEach((el) => el.onchange = () => {
+      const k = el.dataset.fp, v = E.num(el.value);
+      kfob[k] = { ...(kfob[k] || {}), price: v }; if (v != null) kfob[k].off = false; // điền giá → tự tick
+      kcalc();
+    });
     $('k_sheet').onclick = () => makeSheet(false);
     $('k_run').onclick = startConsolRun;
   }
@@ -375,13 +405,15 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const cont = [c20 ? c20 + '×20DC' : '', c40 ? c40 + '×40HQ' : ''].filter(Boolean).join(' + ');
     const polName = { HCM: 'HOCHIMINH', HPH: 'HAIPHONG', DAD: 'DANANG' }[pol] || pol;
     const pod = st['POD_' + route] || '';
-    const name = altName || ('COST ' + pol + ' ' + job.replace(/^VN\d{2}[A-Z]/, ''));
+    const isLcl = kres.mode === 'LCL';
+    const name = altName || ((isLcl ? '[LCL] ' : '') + 'COST ' + pol + ' ' + job.replace(/^VN\d{2}[A-Z]/, ''));
     const data = {
       sheetUrl: link, name, overwrite,
-      title: `COST TO OPL — ${job} | CFS-CY CONSOL ${cont} | ${polName}${pod ? ' → ' + pod : ''}`,
+      title: `COST TO OPL — ${job} | ${isLcl ? 'LCL CFS-CFS ' + kres.totCBM + ' CBM' : 'CFS-CY CONSOL ' + cont} | ${polName}${pod ? ' → ' + pod : ''}`,
       info: [['JOB', job, 'CONTAINER', cont], ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', 'HBL', khbls.length]],
       hbls: khbls.map((h) => ({ hbl: h.hbl, shipper: h.shipper, term: termOf(h.shipper), pkgs: h.pkgs, kgs: h.kgs, cbm: h.cbm })),
-      B: kres.B.map((l) => ({ key: l.key, label: l.label, price: l.price, qty: l.qty, qtyF: l.qtyF, unit: l.unit, lo: l.lo, hi: l.hi, note: l.note, pct: l.pct, pctOfKeys: l.pctOfKeys })),
+      B: kres.B.filter((l) => !l.off).map((l, _, arr) => ({ key: l.key, label: l.label, price: l.price, qty: l.qty, qtyF: l.qtyF, unit: l.unit, lo: l.lo, hi: l.hi, note: l.note, pct: l.pct,
+        pctOfKeys: l.pctOfKeys && l.pctOfKeys.filter((k) => arr.some((x) => x.key === k)) })),
       C: kres.C.map((c) => ({ name: c.name || c.shipper, idx: c.idx, perCbm: c.perCbm, perSet: c.perSet, note: c.note })),
     };
     msg('Đang tạo sheet ' + name + '...');
@@ -443,7 +475,9 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   }
   $('tabS').onclick = () => setTab(false);
   $('tabK').onclick = () => setTab(true);
-  $('k_route').onchange = () => { fillPols(); khbls = khbls.map((h) => ({ ...h, shipper: K.matchShipper(rules, $('k_route').value, h.remark) })); kres = null; renderHbl(); renderConsol(); };
+  $('k_pol').onchange = () => { fillModes(); resetEdits(); kres = null; renderConsol(); };
+  $('k_mode').onchange = () => { resetEdits(); kres = null; renderConsol(); };
+  $('k_route').onchange = () => { resetEdits(); fillPols(); khbls = khbls.map((h) => ({ ...h, shipper: K.matchShipper(rules, $('k_route').value, h.remark) })); kres = null; renderHbl(); renderConsol(); };
   $('k_read').onclick = () => { msg('Đang đọc bảng HBL...'); window.postMessage({ src: 'srfms-panel', cmd: 'readHbl' }, '*'); };
   $('k_calc').onclick = kcalc;
   $('k_getRate').onclick = async () => {

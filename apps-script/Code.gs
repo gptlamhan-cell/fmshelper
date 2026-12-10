@@ -160,7 +160,7 @@ function buildCost_(d) {
     const cStart = r;
     d.C.forEach(function (c) {
       sh.getRange(r, 1).setValue(c.name).setBackground(LY);
-      sh.getRange(r, 2).setFormula('=' + c.idx.map(function (i) { return 'G' + (hStart + i); }).join('+'));
+      sh.getRange(r, 2).setFormula('=ROUND(' + c.idx.map(function (i) { return 'G' + (hStart + i); }).join('+') + ',2)');
       sh.getRange(r, 3).setValue(Number(c.perCbm) || 0);
       sh.getRange(r, 4).setFormula('=ROUND(B' + r + '*C' + r + ',2)');
       sh.getRange(r, 5).setValue(Number(c.perSet) || 0);

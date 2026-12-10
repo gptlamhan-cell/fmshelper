@@ -147,6 +147,25 @@
         pctRules.push({ tpl: line, pct: p ?? num(input.fsc), of: String(r.pct_cua || '').split(/[;,\s]+/).filter(Boolean).map((c) => c.padStart(3, '0')) });
         continue;
       } else if (basis === 'NHAP') { line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT'; line.need = p == null ? 'Nhập giá tay' : ''; }
+      else if (basis === 'TUY_CHON') {
+        // Dòng tuỳ chọn (vd TRUCKING 1/2/3, khai hải quan khi cần): trống giá = bỏ tick, không chặn chạy
+        line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT';
+        line.optional = true; line.off = p == null;
+        if (code === '???') line.need = 'Thiếu mã phí FMS (ma_phi) trong Sheet';
+        lines.push(line); continue;
+      } else if (basis === 'BAC_THANG') {
+        // Giá theo bậc CBM, vd: "<=15: CFS 35/CBM + DOC 60/SET | <=25: DOC 400/SET | >25: DOC 600/SET"
+        const tier = pickTier(r.bac_thang, cbm);
+        if (!tier) { line.need = 'Không đọc được cột bac_thang'; lines.push(line); continue; }
+        for (const it of tier.items) {
+          const c = feeCode(rules, it.fee);
+          const l2 = { ...base(), code: c || '???', name: feeName(c) || it.fee, label: it.fee,
+            price: it.price, qty: it.unit === 'CBM' || it.unit === 'RT' ? round2(cbm) : 1, unit: it.unit,
+            note: 'Bậc ' + tier.cond + ' CBM (lô ' + round2(cbm) + ' CBM)', need: c ? '' : 'Không tìm thấy mã phí "' + it.fee + '" trong TEN_PHI' };
+          lines.push(l2);
+        }
+        continue;
+      }
       else line.need = 'Cách tính lạ: ' + (basis || '(trống)');
       if (basis !== 'PCT' && line.price == null && !line.need) line.need = 'Thiếu giá trong biểu giá';
       if (code === '???') line.need = 'Thiếu mã phí FMS (ma_phi) trong Sheet';
@@ -178,7 +197,7 @@
 
     const totals = { USD: 0, VND: 0 };
     for (const l of lines) {
-      if (l.price == null) continue;
+      if (l.price == null || l.off) continue;
       if (l.mode === 'USD') totals.USD += l.price * l.qty;
       else if (l.mode === 'CVT') totals.VND += Math.round(Math.round(Number((l.price * num(input.rate)).toPrecision(12))) * Number(Math.round(Number(l.qty) + 'e2') + 'e-2'));
       else totals.VND += l.price * l.qty;
@@ -198,15 +217,36 @@
     for (const l of lines) {
       if (!l.pctBase) continue;
       const b = l.baseRef;
-      l.qty = b.qty; l.unit = b.unit; if (b.off) l.off = true;
-      if (b.price == null) { l.price = null; l.need = 'Chờ giá ' + (b.label || b.code); continue; }
+      l.qty = b.qty; l.unit = b.unit; l.off = !!b.off || !!l.userOff;
+      if (b.price == null) { l.price = null; l.need = b.off ? '' : 'Chờ giá ' + (b.label || b.code); continue; }
       const v = b.price * l.pct / 100;
       l.price = b.priceCur === 'VND' ? Math.round(v) : round2(v);
       l.need = '';
     }
   }
 
-  const api = { calculate, listRoutes, listShippers, shipperRequired, listScopes, applyPct, settings, num };
+  // Đọc chuỗi bậc thang → chọn bậc khớp với CBM
+  function pickTier(txt, cbm) {
+    const segs = String(txt || '').split('|').map((x) => x.trim()).filter(Boolean);
+    for (const sg of segs) {
+      const m = /^(<=|>=|<|>|\*)\s*([\d.]*)\s*:\s*(.+)$/.exec(sg); if (!m) return null;
+      const v = Number(m[2]), op = m[1];
+      const ok = op === '*' || (op === '<=' && cbm <= v) || (op === '<' && cbm < v) || (op === '>=' && cbm >= v) || (op === '>' && cbm > v);
+      if (!ok) continue;
+      const items = m[3].split('+').map((x) => /^\s*(.+?)\s+([\d.]+)\s*\/\s*([A-Z]+)\s*$/i.exec(x)).filter(Boolean)
+        .map((x) => ({ fee: x[1].trim().toUpperCase(), price: Number(x[2]), unit: x[3].toUpperCase() }));
+      return { cond: m[1] + (m[2] || ''), items };
+    }
+    return null;
+  }
+  // Tên gợi nhớ (CFS, DOC…) → mã phí FMS theo tab TEN_PHI
+  function feeCode(rules, name) {
+    const N = up(name);
+    const t = (rules.TEN_PHI || []).find((x) => up(x.ten_bao_gia) === N || up(x.ten_fms) === N || up(x.ten_bao_gia).split(/[ (]/)[0] === N);
+    return t ? String(t.ma_fms).trim().padStart(3, '0') : '';
+  }
+
+  const api = { calculate, pickTier, feeCode, listRoutes, listShippers, shipperRequired, listScopes, applyPct, settings, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FmsEngine = api;
 })(typeof self !== 'undefined' ? self : this);

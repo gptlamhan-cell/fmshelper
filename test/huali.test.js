@@ -1,0 +1,70 @@
+const assert = require('assert'); const C = require('../extension/consol.js'); const E = require('../extension/engine.js');
+const D = require('./peihai-evi-rows.json'), H = require('./huali-rows.json'), P0 = require('./consol-phi.json');
+const toObj = (keys, rows) => rows.map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i]])));
+const KK = ['ma_luong','ten','tu_khoa_fms','ma_fms','loai_khach','tien_te','acc_type','ghi_chu','shipper','dieu_kien','nhan_dien_hbl','chay_ca_luong'];
+const BK = ['thu_tu','ma_luong','shipper','ma_phi','ten_phi','cach_tinh','gia','gia_20','gia_40','tien_te_gia','min','pct_cua','unit','vat','ghi_chu','loai_hang','bac_thang'];
+const PK = ['thu_tu','ma_luong','pol','ten_phi','cach_tinh','gia','gia_20','gia_40','min_20','min_40','cbm_moi_rt','min','max','unit','ghi_chu','loai','kem_fsc'];
+const TEN_PHI = [['CFS','282','CFS'],['DOC','411','DOCUMENTATION FEE'],['THC','006','THC']].map(([a,b,c]) => ({ ten_bao_gia: a, ma_fms: b, ten_fms: c }));
+const rules = { TEN_PHI, CAI_DAT: [{ ten: 'FSC', gia_tri: 15 }],
+  KHACH: toObj(KK, [['HUALI','ORIENTAL POWER LOGISTICS (OPLTXG)','ORIENTAL','VN25208','NN','USD','Foreign Bill','','AMARA','FCA','AMARA; 亞欣'], ...H.K]),
+  BIEU_GIA: toObj(BK, H.B), CONSOL_PHI: toObj(PK, [...P0.slice(2), ...H.P]) };
+
+// 1) Nhận diện shipper: phồn thể / giản thể / tiếng Anh / dấu câu lẫn lộn
+const m = (r) => C.matchShipper(rules, 'HUALI', r);
+assert.equal(m('鴻福 INV123'), 'HUNG FU');      // phồn thể 鴻 → 鸿
+assert.equal(m('高乐 order'), 'GAOLE');         // giản thể 乐 ↔ 樂
+assert.equal(m('Xiang-Jiang Group'), 'XIANG JIANG');
+assert.equal(m('亚欣材料'), 'AMARA');
+assert.equal(m('宝塑'), 'BAOSU');
+assert.equal(m('昶勇 EVAN'), 'ETERNAL PROWESS');
+console.log('✓ nhận diện alias (phồn thể/giản thể)');
+
+// 2) Bậc thang Eternal Prowess / Myvi
+const t = (cbm) => E.calculate(rules, { route: 'HUALI', shipper: 'MYVI', scope: 'CONSOL', cbm, rate: 26000 }).lines.map((l) => [l.code, l.price, l.qty]);
+assert.deepEqual(t(10), [['282', 35, 10], ['411', 60, 1]]);
+assert.deepEqual(t(20), [['411', 400, 1]]);
+assert.deepEqual(t(39.52), [['411', 600, 1]]);
+console.log('✓ bậc thang: 10 CBM → CFS 35×10 + DOC 60 · 20 → DOC 400 · 39,52 → DOC 600');
+
+// 3) HCM CFS-CY: 1×20', shipper FOB + CIF + bậc thang + ISA (EXW), FSC 20%
+const hb = [['GB',2.11,300],['子永',2.21,300],['百期',2.72,300],['安安',7.65,800],['ISA',1,150],['昶勇',39.52,3000]]
+  .map(([rm, cbm, kgs], i) => ({ hbl: 'H' + i, remark: rm, cbm, kgs, pkgs: 1 }));
+hb.forEach((h) => (h.shipper = m(h.remark)));
+assert.deepEqual(hb.map((h) => h.shipper), ['GB LIGHT', 'ZING YONG', 'PAIHONG', 'ANAN', 'ISA', 'ETERNAL PROWESS']);
+let r = C.calcConsol(rules, { route: 'HUALI', pol: 'HCM', mode: 'CFS-CY', c20: 1, fsc: 20, rate: 26000, hbls: hb, manual: { 'L:OCEAN FREIGHT:20': 300 } });
+const cTot = Object.fromEntries(r.C.map((c) => [c.shipper, c.total]));
+assert.deepEqual(cTot, { 'GB LIGHT': 102.2, 'ZING YONG': 159.45, PAIHONG: 182.4, ANAN: 227.7, 'ETERNAL PROWESS': 600 });
+const isa = r.B.filter((l) => /ISA/.test(l.label)).map((l) => [l.label, l.amount]);
+assert.deepEqual(isa, [['CUSTOMS – ISA', 50], ['TRUCKING – ISA', 70], ['FSC – ISA', 14]]);
+assert.ok(r.B.filter((l) => /^TRUCKING \d/.test(l.label)).every((l) => l.off), '3 dòng trucking tuỳ chọn mặc định bỏ tick');
+assert.equal(r.need.length, 0, r.need.join('; '));
+console.log('✓ HCM CFS-CY: B', r.totalB, '· C', r.totalC, '· NET', r.net);
+
+// 4) Tick trucking tuỳ chọn → FSC tự đi kèm
+r = C.calcConsol(rules, { route: 'HUALI', pol: 'HCM', mode: 'CFS-CY', c20: 1, fsc: 15, rate: 26000, hbls: hb,
+  manual: { 'L:OCEAN FREIGHT:20': 300, 'L:TRUCKING 1': 80 }, off: { 'L:TRUCKING 1': false } });
+const tr = r.B.filter((l) => /TRUCKING 1/.test(l.label)).map((l) => [l.label, l.amount, !!l.off]);
+assert.deepEqual(tr, [['TRUCKING 1', 80, false], ['FSC – TRUCKING 1', 12, false]]);
+console.log('✓ trucking tuỳ chọn + FSC đi kèm');
+
+// 5) LCL HCM: 1 shipper, RT = max(CBM, tấn); O/F −35/RT; NET âm → AP trả OPL
+const lcl = [{ hbl: 'L1', remark: 'ZING YONG', cbm: 3.5, kgs: 4200, pkgs: 5 }]; lcl[0].shipper = m(lcl[0].remark);
+r = C.calcConsol(rules, { route: 'HUALI', pol: 'HCM', mode: 'LCL', fsc: 15, rate: 26000, hbls: lcl });
+assert.equal(r.B.find((l) => l.label === 'LCL O/F TO JKT').qty, 4.2);
+assert.equal(r.totalB, 85.2); assert.equal(r.totalC, 217.5); assert.equal(r.net, -132.3);
+assert.equal(r.oplRun.lines[0].ar, false); assert.equal(r.oplRun.lines[0].price, 132.3); assert.equal(r.oplRun.lines[0].unit, 'SHIPMENT');
+console.log('✓ LCL HCM: B 85,2 · C 217,5 · NET −132,3 → AP trả OPL');
+
+// 6) LCL HPH: LSS tuỳ chọn mặc định bỏ; Yi Sheng thu theo biểu LCL có O/F
+const ys = [{ hbl: 'Y1', remark: '亦昇', cbm: 2, kgs: 500, pkgs: 1 }]; ys[0].shipper = m(ys[0].remark);
+r = C.calcConsol(rules, { route: 'HUALI', pol: 'HPH', mode: 'LCL', fsc: 15, rate: 26000, hbls: ys });
+assert.ok(r.B.find((l) => l.label === 'LSS').off);
+assert.equal(r.C[0].total, 18 * 2 + (7 + 10 + 3 + 5) * 2 + 25 + 20 + 20);
+console.log('✓ LCL HPH + Yi Sheng:', r.C[0].total, '· NET', r.net);
+
+// 7) Bỏ tick 1 dòng thu shipper → (C) giảm tương ứng
+r = C.calcConsol(rules, { route: 'HUALI', pol: 'HCM', mode: 'CFS-CY', c20: 1, fsc: 20, rate: 26000, hbls: hb, manual: { 'L:OCEAN FREIGHT:20': 300 },
+  fobEdits: { 'ANAN|4': { off: true } } });
+assert.equal(r.C.find((c) => c.shipper === 'ANAN').total, 197.7);
+console.log('✓ bỏ tick dòng thu shipper → C giảm');
+console.log('OK HUALI – tất cả test đạt');
