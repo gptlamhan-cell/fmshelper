@@ -296,6 +296,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   $('mcalc').onclick = mcalc;
 
   // =================== 📦 LÔ GOM HÀNG ===================
+  let ksplit = 'auto';
   let kres = null, khbls = [], kmanual = {}, koff = {}, kfob = {}, ksheet = null, krun = null;
   const resetEdits = () => { kmanual = {}; koff = {}; kfob = {}; };
   const setTab = (k) => {
@@ -342,12 +343,13 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     msg(`📥 Đọc ${khbls.length} HBL của ${m.job || 'job'}` + (miss ? ` – ${miss} HBL chưa nhận ra shipper, hãy chọn tay (ô đỏ)` : ' – đã nhận ra đủ shipper'));
     kres = null; ksheet = null; resetEdits(); renderHbl(); renderConsol();
   }
-  function kcalc() {
+  function kcalc(keepSheet) {
     if (!rules) return msg('Chưa có luật giá – bấm ↻');
     if (!khbls.length) return msg('Chưa có HBL – bấm "Đọc HBL từ FMS"');
     kres = K.calcConsol(rules, { route: $('k_route').value, pol: $('k_pol').value, mode: $('k_mode').value, c20: $('k_c20').value, c40: $('k_c40').value,
-      fsc: $('k_fsc').value, rate: $('k_rate').value, hbls: khbls, manual: kmanual, off: koff, fobEdits: kfob });
-    ksheet = null; msg(''); renderConsol();
+      fsc: $('k_fsc').value, rate: $('k_rate').value, hbls: khbls, manual: kmanual, off: koff, fobEdits: kfob, split: ksplit });
+    if (keepSheet !== true) { ksheet = null; msg(''); }
+    renderConsol();
   }
   function renderConsol() {
     if (!kres) { $('k_out').innerHTML = ''; return; }
@@ -368,13 +370,19 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     kres.fobRuns.forEach((f) => f.lines.forEach((l) => { if (l.need && !l.off) needs.push(`${f.shipper}: ${l.label || l.code} – ${l.need}`); }));
     if (!E.num($('k_rate').value) && kres.fobRuns.length) needs.push('Thiếu tỷ giá VCB (để nhập VND cho shipper FOB)');
     kres.blockers = [...new Set(needs)];
-    const net = kres.net, o = kres.oplRun && kres.oplRun.lines[0];
+    const net = kres.net, opr = kres.oplRun, o = opr && opr.lines[0];
     $('k_out').innerHTML = `
       <h4>B. COST TO OPL (USD) – ${esc(kres.mode)}</h4><table><tr><th></th><th>Phí</th><th>Đơn giá</th><th>Qty</th><th>Unit</th><th>Thành tiền</th><th>Cơ sở</th></tr>${B}
       <tr><td></td><td><b>SUBTOTAL (B)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalB)}</b></td><td></td></tr></table>
       ${C ? `<h4>C. THU HỘ – shipper FOB (trừ khỏi B)</h4><table><tr><th>Shipper</th><th>CBM</th><th>USD/CBM</th><th>Theo bộ</th><th>Tổng</th><th>Cơ sở</th></tr>${C}
       <tr><td><b>TOTAL (C)</b></td><td></td><td></td><td></td><td><b>${fmt(kres.totalC)}</b></td><td></td></tr></table>` : ''}
-      <div class="net">NET = (B) − (C) = USD ${fmt(net)} → ${net >= 0 ? 'AR thu' : 'AP trả'} OPLTXG · 1 dòng OCEAN FREIGHT (${o ? o.unit : ''})</div>
+      <div class="net">NET = (B) − (C) = USD ${fmt(net)} → ${net >= 0 ? 'AR thu' : 'AP trả'} OPLTXG · ${opr && opr.split ? `tách ${opr.lines.length} dòng phí (tổng ${fmt(opr.splitTotal)})` : `1 dòng OCEAN FREIGHT (${o ? o.unit : ''})`}</div>
+      ${opr ? `<div class="small" style="margin:4px 0">Cách nhập OPL: <select id="k_split" style="width:auto">
+        <option value="auto" ${ksplit === 'auto' ? 'selected' : ''}>Tự động</option>
+        <option value="split" ${ksplit === 'split' ? 'selected' : ''} ${opr.canSplit ? '' : 'disabled'}>Tách từng dòng phí</option>
+        <option value="single" ${ksplit === 'single' ? 'selected' : ''}>Gom 1 dòng O/F</option></select>
+        ${opr.canSplit ? '' : ' <i>(có shipper thu hộ hoặc NET âm → chỉ gom 1 dòng)</i>'}
+        ${opr.split && Math.abs(opr.splitTotal - net) >= 0.01 ? ` <b style="color:#bf1f1f">⚠️ tổng tách ${fmt(opr.splitTotal)} lệch NET do làm tròn Qty 2 số lẻ</b>` : ''}</div>` : ''}
       ${kres.blockers.length ? `<div class="need">⚠️ Cần xử lý trước:<br>• ${kres.blockers.map(esc).join('<br>• ')}</div>` : ''}
       <button class="btn" id="k_sheet" ${kres.need.length ? 'disabled' : ''}>① Tạo sheet COST</button>
       <button class="btn red" id="k_run" ${ksheet && !kres.blockers.length ? '' : 'disabled'}>② Nhập FMS (shipper FOB → OPL)</button>
@@ -392,6 +400,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       kfob[k] = { ...(kfob[k] || {}), price: v }; if (v != null) kfob[k].off = false; // điền giá → tự tick
       kcalc();
     });
+    if ($('k_split')) $('k_split').onchange = () => { ksplit = $('k_split').value; kcalc(true); };
     $('k_sheet').onclick = () => makeSheet(false);
     $('k_run').onclick = startConsolRun;
   }
@@ -451,8 +460,10 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     if (krun.phase === 'fob' && krun.gi < krun.groups.length) return sendGroup(krun.groups[krun.gi], keepOpenFor(krun.gi));
     if (!krun.opl) { msg(`✅ Xong cả luồng: ${krun.groups.map((g) => g.label + ' ' + g.lines.length + ' dòng').join(' · ')}. Bạn tự Create Accounts từng khách.`); krun = null; return; }
     krun.phase = 'ask';
-    const o = krun.opl.lines[0];
-    ask(`Đã xong hết shipper FOB. Nhập dòng OCEAN FREIGHT ${o.ar ? 'AR thu' : 'AP trả'} OPLTXG = USD ${fmt(o.price)} luôn không?`, [
+    const o = krun.opl.lines[0], nL = krun.opl.lines.length;
+    const what = nL > 1 ? `${nL} dòng phí AR thu OPLTXG (tổng USD ${fmt(krun.opl.lines.reduce((s, l) => s + l.price * l.qty, 0))})`
+      : `dòng OCEAN FREIGHT ${o.ar ? 'AR thu' : 'AP trả'} OPLTXG = USD ${fmt(o.price)}`;
+    ask(`${krun.groups.length ? 'Đã xong hết shipper FOB. ' : ''}Nhập ${what} luôn không?`, [
       ['Có, nhập OPL', () => { krun.phase = 'opl'; sendGroup(krun.opl, false); }],
       ['Để sau', () => { msg('Đã nhập xong shipper FOB. Dòng OPL chưa nhập (bấm ② lại sẽ hỏi lại).'); krun = null; }]]);
   }

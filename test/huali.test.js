@@ -81,3 +81,27 @@ console.log('OK HUALI – tất cả test đạt');
   ok2(Math.abs(r.net - 2160.95) < 0.001 && !r.need.length, 'HPH 2578 net ' + r.net + ' need ' + JSON.stringify(r.need));
   console.log('OK bổ sung 2578: NET', r.net);
 }
+
+// Tách dòng OPL (lô thuần OPL)
+{
+  const ok3 = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const base = { route: 'HUALI', pol: 'HPH', mode: 'CFS-CY', c20: 0, c40: 1, fsc: 10, rate: 26160,
+    hbls: [{ hbl: 'A', shipper: 'XINWEI', cbm: 55.29, kgs: 7920.28 }, { hbl: 'B', shipper: 'BACH NIEN HOA', cbm: 4.9, kgs: 461.42 }],
+    manual: { 'L:OCEAN FREIGHT:40': 1250 } };
+  const r = C.calcConsol(rules, base);
+  const L = r.oplRun.lines;
+  console.log(L.map((l) => `${l.code} ${l.name} ${l.price}×${l.qty} ${l.unit}`).join('\n'));
+  ok3(r.oplRun.split && L.length === 11 && r.oplRun.splitTotal === 2160.95, 'split 2578');
+  ok3(L.map((l) => l.code).join(',') === '419,006,411,624,768,705,282,421,761,672,407', 'codes ' + L.map((l) => l.code));
+  ok3(L.every((l) => l.ar && l.mode === 'USD'), 'AR USD');
+  const r1 = C.calcConsol(rules, { ...base, split: 'single' });
+  ok3(r1.oplRun.lines.length === 1 && r1.oplRun.lines[0].price === 2160.95, 'single');
+  // trucking tuỳ chọn + FSC → mã 421 + 865; HBL bị chặn min → nhập thành tiền
+  const r2 = C.calcConsol(rules, { ...base, manual: { ...base.manual, 'L:TRUCKING 1': 100 } });
+  const t = r2.oplRun.lines.slice(-2).map((l) => l.code + ':' + l.price).join(' ');
+  ok3(t === '421:100 865:10', 'trucking ' + t);
+  // LCL HCM NET âm → 1 dòng AP
+  const r3 = C.calcConsol(rules, { route: 'HUALI', pol: 'HCM', mode: 'LCL', fsc: 10, hbls: [{ hbl: 'X', shipper: 'GAOLE', cbm: 3.5, kgs: 4200 }] });
+  ok3(!r3.oplRun.split && !r3.oplRun.canSplit && r3.oplRun.lines.length === 1 && r3.oplRun.lines[0].code === '419', 'LCL gom 1 dòng');
+  console.log('OK tách dòng OPL');
+}

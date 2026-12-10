@@ -51,6 +51,20 @@
    *           off: { key: true/false },       // bỏ tick / tick dòng (B)
    *           fobEdits: { 'SHIPPER|i': { price, off } } }  // sửa dòng thu shipper (C)
    */
+  // Mã phí FMS theo tên phí trên sheet COST (cột ma_phi ở CONSOL_PHI ghi đè nếu có)
+  const FEE_CODES = { 'OCEAN FREIGHT': '419', 'O/F': '419', THC: '006', DOC: '411', SEAL: '624', 'TELEX RELEASE': '768', TLX: '768',
+    CFS: '282', 'LCL HANDLING FEE': '705', 'CONSOL HANDLING': '705', 'LCL FEE': '705', 'LCL CHARGE': '705', 'SRVN HANDLING': '407',
+    HANDLING: '407', HDL: '407', 'CUSTOMS LIQUIDATION': '672', 'LIFT ON/OFF': '761', LOLO: '761', CUSTOMS: '629', LSS: '532',
+    EBS: '281', RR: '729', EFS: '862', AFR: '649', BL: '748', 'INFRASTRUCTURE FEE': '669' };
+  function codeOf(name) {
+    const n = up(name).replace(/\s+/g, ' ').trim();
+    if (FEE_CODES[n]) return FEE_CODES[n];
+    if (/^FSC\b|FUEL/.test(n)) return '865';
+    if (/^TRUCKING\b/.test(n)) return '421';
+    if (/O\/F|OCEAN FREIGHT/.test(n)) return '419';
+    return '';
+  }
+
   function calcConsol(rules, input) {
     const route = up(input.route), pol = up(input.pol), mode = up(input.mode) === 'LCL' ? 'LCL' : 'CFS-CY';
     const c20 = num(input.c20) || 0, c40 = num(input.c40) || 0;
@@ -66,7 +80,7 @@
     // Thêm dòng FSC đi kèm 1 dòng trucking (FSC % nhập ở ô FSC)
     const addFsc = (l, label) => {
       if (!fsc) return;
-      B.push({ key: l.key + ':FSC', label: 'FSC – ' + label, price: l.price == null ? null : r2(l.price * l.qty * fsc / 100), qty: 1, unit: 'SET',
+      B.push({ key: l.key + ':FSC', label: 'FSC – ' + label, code: '865', price: l.price == null ? null : r2(l.price * l.qty * fsc / 100), qty: 1, unit: 'SET',
         note: fsc + '% × ' + label, pct: fsc, pctOfKeys: [l.key], off: isOff(l.key + ':FSC', !!l.off), follows: l.key });
     };
 
@@ -77,7 +91,7 @@
     for (const r of rows) {
       const basis = up(r.cach_tinh), label = r.ten_phi, p = num(r.gia), p20 = num(r.gia_20), p40 = num(r.gia_40);
       const key = 'L:' + up(label);
-      const base = { key, label, note: r.ghi_chu || '' };
+      const base = { key, label, note: r.ghi_chu || '', code: String(r.ma_phi || '').trim() || codeOf(label) };
       const kemFsc = !!String(r.kem_fsc || '').trim();
       const push = (l) => { B.push(l); if (kemFsc) addFsc(l, label); };
       if (basis === 'CONT' || ((basis === 'NHAP' || basis === 'TUY_CHON') && up(r.unit) === 'CONT')) {
@@ -170,7 +184,7 @@
           if (basis === 'CBM') { qty = r2(g.cbm); unit = 'CBM'; }
           const optional = basis === 'TUY_CHON';
           const line = { key: mk, label, price, qty, unit, note: r.ghi_chu || term + ' shipper', manual: basis === 'NHAP' || optional,
-            optional, off: isOff(mk, optional && price == null), code: String(r.ma_phi || '') };
+            optional, off: isOff(mk, optional && price == null), code: String(r.ma_phi || '') || codeOf(r.ten_phi) };
           local.push(line); B.push(line);
         }
         // FSC = % × trucking nội địa của shipper (gia trống → lấy % ở ô FSC)
@@ -183,7 +197,7 @@
           const on = bases.filter((l) => !l.off);
           const amt = on.reduce((s, l) => s + (l.price || 0) * l.qty, 0);
           const fk = 'S:' + g.shipper + ':FSC';
-          B.push({ key: fk, label: 'FSC – ' + g.shipper, price: r2(amt * pct / 100), qty: 1, unit: 'SET',
+          B.push({ key: fk, label: 'FSC – ' + g.shipper, code: '865', price: r2(amt * pct / 100), qty: 1, unit: 'SET',
             note: pct + '% × local trucking only', pct, pctOfKeys: bases.map((l) => l.key), off: isOff(fk, !on.length) });
         }
       }
@@ -208,10 +222,27 @@
     // Dòng OPL duy nhất trên FMS: OCEAN FREIGHT; NET âm → AP trả OPL
     const opl = (rules.KHACH || []).find((x) => up(x.ma_luong) === route && up(x.loai_khach) === 'NN');
     const single = mode === 'CFS-CY' && (c20 + c40 === 1);
+    // Tách từng dòng: chỉ khi lô thuần OPL (C = 0), NET ≥ 0 và không có dòng âm
+    const onB = B.filter((l) => !l.off);
+    const canSplit = !C.length && net >= 0 && onB.every((l) => (l.amount || 0) >= 0);
+    const splitWant = input.split === 'split' ? true : input.split === 'single' ? false : canSplit;
+    const split = splitWant && canSplit;
+    let lines, splitTotal = null;
+    if (split) {
+      lines = onB.map((l) => {
+        const clamp = l.unit === 'HBL' && r2(l.price * l.qty) !== l.amount; // min/max HBL → nhập thành tiền 1 dòng
+        const qty = clamp ? 1 : r2(l.qty), price = clamp ? l.amount : l.price;
+        if (!l.code) need.push('Thiếu mã phí FMS cho dòng ' + l.label + ' (thêm cột ma_phi ở CONSOL_PHI)');
+        return { code: l.code, name: l.label, price, qty, ar: true, mode: 'USD', vat: null, unit: clamp ? 'SET' : l.unit, priceCur: 'USD', need: '' };
+      });
+      splitTotal = r2(lines.reduce((s, l) => s + r2(l.price * l.qty), 0));
+    } else {
+      lines = [{ code: '419', name: 'OCEAN FREIGHT', price: Math.abs(net), qty: 1, ar: net >= 0, mode: 'USD', vat: null,
+        unit: single ? (c40 ? "40'HQ" : "20'DC") : 'SHIPMENT', priceCur: 'USD', need: '' }];
+    }
     const oplRun = opl ? {
       customer: { route, name: opl.ten, keyword: opl.tu_khoa_fms, code: opl.ma_fms, type: 'NN', currency: 'USD', accType: 'Foreign Bill' },
-      lines: [{ code: '419', name: 'OCEAN FREIGHT', price: Math.abs(net), qty: 1, ar: net >= 0, mode: 'USD', vat: null,
-        unit: single ? (c40 ? "40'HQ" : "20'DC") : 'SHIPMENT', priceCur: 'USD', need: '' }],
+      lines, split, canSplit, splitTotal,
     } : null;
     if (!opl) need.push('Không tìm thấy khách nước ngoài (OPL) của luồng ' + route + ' trong KHACH');
 
@@ -225,7 +256,7 @@
     return [...s];
   }
 
-  const api = { calcConsol, matchShipper, listModes, norm };
+  const api = { codeOf, FEE_CODES, calcConsol, matchShipper, listModes, norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FmsConsol = api;
 })(typeof self !== 'undefined' ? self : this);
