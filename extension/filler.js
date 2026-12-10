@@ -594,47 +594,6 @@
   const CARRIER_BY_PREFIX = { SITG: 'SITC', SITC: 'SITC', EGLV: 'EVERGREEN (EMC)', COSU: 'COSCO', ONEY: 'ONE', OOLU: 'OOCL', KMTC: 'KMTC',
     YMLU: 'YANG MING', YMJA: 'YANG MING', MEDU: 'MSC', MAEU: 'MAERSK', HDMU: 'HMM', WHLC: 'WAN HAI', CMDU: 'CMA CGM', HLCU: 'HAPAG-LLOYD',
     TSLU: 'TS LINES', IAAU: 'IAL', SNKO: 'SINOKOR', HASL: 'HEUNG-A', ZIMU: 'ZIM', PCIU: 'PIL', GOSU: 'GOLD STAR', CKLU: 'CK LINE' };
-  const isCntrGrid = (g) => (g.getColumns ? g.getColumns() : []).some((c) => /^(Container|Cntr|CTNR)\s*No/i.test(String(c.text || '').trim()));
-  function readCntrGrid(w) {
-    const cg = w.Ext.ComponentQuery.query('gridpanel').find(isCntrGrid);
-    if (!cg) return null;
-    const col = (re) => { const c = cg.getColumns().find((c) => re.test(String(c.text || '').trim())); return c && c.dataIndex; };
-    const dn = col(/^(Container|Cntr|CTNR)\s*No/i), dt = col(/^(Cntr\s*Type|Container\s*Type|Type|Size)/i), dc = col(/^Count/i);
-    const nos = []; let c20 = 0, c40 = 0, any = false;
-    cg.getStore().each((r) => {
-      const n = dn ? String(r.get(dn) || '').trim() : ''; if (n) nos.push(n);
-      const t = dt ? String(r.get(dt) || '') : '', k = (dc && Number(r.get(dc))) || 1;
-      if (/^\s*20/.test(t)) { c20 += k; any = true; } else if (/^\s*4[05]/.test(t)) { c40 += k; any = true; }
-    });
-    const out = { cntrNo: nos.join(', ') };
-    if (any) { out.c20 = c20; out.c40 = c40; }
-    return out;
-  }
-  // Số cont nằm trong hộp thoại "Containers" (chỉ tải khi bấm nút) → tool tự bấm, đọc, rồi đóng lại
-  async function readContainersByClick() {
-    const btnWin = allWins().find((w) => { try { return w.Ext && w.Ext.ComponentQuery.query('button').some((b) => /^\s*Containers\s*$/i.test(String(b.text || '')) && b.isVisible(true)); } catch (_) { return false; } });
-    if (!btnWin) return null;
-    const b = btnWin.Ext.ComponentQuery.query('button').find((x) => /^\s*Containers\s*$/i.test(String(x.text || '')) && x.isVisible(true));
-    if (b.el && b.el.dom) b.el.dom.click(); else b.fireEvent('click', b);
-    for (let t = 0; t < 30; t++) { // tối đa ~6 giây
-      await sleep(200);
-      for (const w of allWins()) {
-        try {
-          if (!w.Ext) continue;
-          const g = w.Ext.ComponentQuery.query('gridpanel').find((x) => isCntrGrid(x) && x.isVisible(true));
-          if (!g || g.getStore().isLoading && g.getStore().isLoading()) continue;
-          if (!g.getStore().getCount() && t < 15) continue; // chờ dữ liệu
-          const res = readCntrGrid(w);
-          const win = g.up && g.up('window');
-          if (win && win.close) win.close();
-          else { const c = w.Ext.ComponentQuery.query('button').find((x) => /^\s*Close\s*$/i.test(String(x.text || '')) && x.isVisible(true)); if (c && c.el) c.el.dom.click(); }
-          return res;
-        } catch (_) {}
-      }
-    }
-    return null;
-  }
-
   function readJobInfo(prefer) {
     const pick = (w) => {
       const out = {};
@@ -654,8 +613,16 @@
       const cf = get(/^(Carrier|Liner|Shipping\s*Line|Ship\s*Line)/i); // vd "SJL/CONG TY TNHH SITC ..." → lấy phần sau dấu /
       out.carrierFull = cf.replace(/^[^/]{1,12}\//, '').trim();
       out.cntrNo = get(/^(Container|Cntr|CTNR)\s*No/i);
-      const ct = readCntrGrid(w);
-      if (ct) Object.assign(out, ct);
+      // bảng container (nếu có): số cont + loại cont
+      const cg = w.Ext.ComponentQuery.query('gridpanel').find((g) => (g.getColumns ? g.getColumns() : []).some((c) => /^(Container|Cntr|CTNR)\s*No/i.test(String(c.text || '').trim())));
+      if (cg) {
+        const col = (re) => { const c = cg.getColumns().find((c) => re.test(String(c.text || '').trim())); return c && c.dataIndex; };
+        const dn = col(/^(Container|Cntr|CTNR)\s*No/i), dt = col(/^(Type|Size|Cntr\s*Type|Container\s*Type)/i);
+        const nos = [], types = [];
+        cg.getStore().each((r) => { const n = dn ? String(r.get(dn) || '').trim() : ''; if (n) nos.push(n); if (dt) types.push(String(r.get(dt) || '')); });
+        if (nos.length) out.cntrNo = nos.join(', ');
+        if (types.length) { out.c20 = types.filter((t) => /^\s*20/.test(t)).length; out.c40 = types.filter((t) => /^\s*40|^\s*45/.test(t)).length; }
+      }
       out.carrier = (out.mbl && CARRIER_BY_PREFIX[out.mbl.slice(0, 4).toUpperCase()]) || out.carrierFull || '';
       return out;
     };
@@ -667,7 +634,7 @@
     return best;
   }
 
-  async function readHbl() {
+  function readHbl() {
     for (const w of allWins()) {
       try {
         if (!w.Ext) continue;
@@ -687,7 +654,6 @@
         const m = String(rows[0] && (rows[0].sub || rows[0].hbl) || '').match(/VN\d{2}[A-Z]\d{4}/i);
         let info = {};
         try { info = readJobInfo(w); } catch (_) {}
-        if (!info.cntrNo) { try { const ct = await readContainersByClick(); if (ct) Object.assign(info, ct); } catch (_) {} }
         return { ok: true, job: m ? m[0].toUpperCase() : '', rows, info };
       } catch (_) {}
     }
@@ -699,7 +665,7 @@
     if (!m || m.src !== 'srfms-panel') return;
     if (m.cmd === 'stop') { stopFlag = true; return; }
     if (m.cmd === 'check') { say('check', { ready: !!newFeeWin() }); return; }
-    if (m.cmd === 'readHbl') { say('hbl', await readHbl()); return; }
+    if (m.cmd === 'readHbl') { say('hbl', readHbl()); return; }
     if (m.cmd === 'run') {
       try { await (m.payload.quick ? runBatch(m.payload) : run(m.payload)); } catch (err) { say('error', { text: '❌ ' + err.message }); }
     }
