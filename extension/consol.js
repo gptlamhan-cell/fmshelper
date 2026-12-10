@@ -22,8 +22,11 @@
   function matchShipper(rules, route, remark) {
     const R = norm(remark);
     if (!R) return '';
+    // Từ khoá Latin ngắn (≤ 2 chữ, vd HY, PH, EP) chỉ khớp khi đứng riêng thành 1 chữ trong remark (không khớp PH trong PHONG)
+    const tokens = up(remark).split(/[^A-Z0-9]+/).filter(Boolean);
+    const hit = (kw) => (/^[A-Z0-9]{1,2}$/.test(kw) ? tokens.includes(kw) : R.includes(kw));
     const hits = (rules.KHACH || []).filter((k) => up(k.ma_luong) === up(route) && up(k.shipper))
-      .map((k) => ({ id: up(k.shipper), kws: kwList(k).filter((kw) => R.includes(kw)) })).filter((h) => h.kws.length);
+      .map((k) => ({ id: up(k.shipper), kws: kwList(k).filter(hit) })).filter((h) => h.kws.length);
     // từ khoá ngắn nằm trong từ khoá dài hơn của shipper khác (vd PAIHO trong PAIHONG) → bỏ, ưu tiên khớp dài hơn
     const all = hits.flatMap((h) => h.kws.map((kw) => ({ id: h.id, kw })));
     const keep = hits.filter((h) => h.kws.some((kw) => !all.some((o) => o.id !== h.id && o.kw.length > kw.length && o.kw.includes(kw))));
