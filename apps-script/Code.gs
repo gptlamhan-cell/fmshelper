@@ -70,6 +70,12 @@ function doPost(e) {
   }
 }
 
+let SEMI_ = false;
+function F_(f) {
+  if (!SEMI_) return f;
+  return f.replace(/,/g, ';').replace(/(\d)\.(\d)/g, '$1,$2');
+}
+
 function buildCost_(d) {
   const m = String(d.sheetUrl || '').match(/[-\w]{25,}/);
   if (!m) return { ok: false, error: 'Link file của luồng không hợp lệ (CAI_DAT)' };
@@ -78,6 +84,11 @@ function buildCost_(d) {
   if (sh && !d.overwrite) return { ok: false, exists: true, error: 'Sheet "' + d.name + '" đã có' };
   if (sh) ss.deleteSheet(sh);
   sh = ss.insertSheet(d.name, ss.getSheets().length); // luôn tạo ở CUỐI file
+  // File dùng định dạng Việt Nam/Âu (dấu phẩy thập phân) → công thức phải dùng ; thay vì ,
+  const probe = sh.getRange('Z1');
+  probe.setFormula('=ROUND(1.5,0)'); SpreadsheetApp.flush();
+  SEMI_ = probe.getValue() !== 2;
+  probe.clear();
 
   const RED = '#bf1f1f', ORANGE = '#f9bf73', LY = '#fff7d1', DY = '#ffd94d';
   const money = '#,##0.00';
@@ -108,9 +119,9 @@ function buildCost_(d) {
   });
   const hEnd = r - 1, hTot = r;
   sh.getRange(r, 1).setValue('TOTAL');
-  sh.getRange(r, 5).setFormula('=SUM(E' + hStart + ':E' + hEnd + ')');
-  sh.getRange(r, 6).setFormula('=SUM(F' + hStart + ':F' + hEnd + ')');
-  sh.getRange(r, 7).setFormula('=SUM(G' + hStart + ':G' + hEnd + ')');
+  sh.getRange(r, 5).setFormula(F_('=SUM(E' + hStart + ':E' + hEnd + ')'));
+  sh.getRange(r, 6).setFormula(F_('=SUM(F' + hStart + ':F' + hEnd + ')'));
+  sh.getRange(r, 7).setFormula(F_('=SUM(G' + hStart + ':G' + hEnd + ')'));
   sh.getRange(r, 1, 1, 7).setBackground(LY).setFontWeight('bold');
   sh.getRange(hStart, 6, r - hStart + 1, 1).setNumberFormat(money);
   sh.getRange(hStart, 7, r - hStart + 1, 1).setNumberFormat('#,##0.000');
@@ -129,22 +140,22 @@ function buildCost_(d) {
     sh.getRange(r, 1).setValue(l.label).setBackground(LY);
     if (l.pctOfKeys && l.pctOfKeys.length) {
       const refs = l.pctOfKeys.map(function (k) { return 'E' + rowOf[k]; }).join('+');
-      sh.getRange(r, 2).setFormula('=ROUND(' + (l.pct / 100) + '*(' + refs + '),2)');
+      sh.getRange(r, 2).setFormula(F_('=ROUND(' + (l.pct / 100) + '*(' + refs + '),2)'));
     } else sh.getRange(r, 2).setValue(Number(l.price) || 0);
-    if (l.unit === 'HBL') sh.getRange(r, 3).setFormula('=' + sub('{HBL}'));
-    else if (l.qtyF) sh.getRange(r, 3).setFormula('=' + sub(l.qtyF));
+    if (l.unit === 'HBL') sh.getRange(r, 3).setFormula(F_('=' + sub('{HBL}')));
+    else if (l.qtyF) sh.getRange(r, 3).setFormula(F_('=' + sub(l.qtyF)));
     else sh.getRange(r, 3).setValue(Number(l.qty) || 0);
     sh.getRange(r, 4).setValue(l.unit);
     let amt = 'ROUND(B' + r + '*C' + r + ',2)';
     if (l.lo != null && l.lo !== '') amt = 'MAX(' + l.lo + ',' + amt + ')';
     if (l.hi != null && l.hi !== '') amt = 'MIN(' + l.hi + ',' + amt + ')';
-    sh.getRange(r, 5).setFormula('=' + amt);
+    sh.getRange(r, 5).setFormula(F_('=' + amt));
     sh.getRange(r, 6).setValue(l.note || '');
     r++;
   });
   const bEnd = r - 1, bSub = r;
   sh.getRange(r, 1).setValue('SUBTOTAL (B)');
-  sh.getRange(r, 5).setFormula('=SUM(E' + bStart + ':E' + bEnd + ')');
+  sh.getRange(r, 5).setFormula(F_('=SUM(E' + bStart + ':E' + bEnd + ')'));
   sh.getRange(r, 1, 1, 6).setBackground(LY).setFontWeight('bold');
   sh.getRange(bStart, 2, r - bStart + 1, 1).setNumberFormat(money);
   sh.getRange(bStart, 3, r - bStart + 1, 1).setNumberFormat('#,##0.###');
@@ -160,17 +171,17 @@ function buildCost_(d) {
     const cStart = r;
     d.C.forEach(function (c) {
       sh.getRange(r, 1).setValue(c.name).setBackground(LY);
-      sh.getRange(r, 2).setFormula('=ROUND(' + c.idx.map(function (i) { return 'G' + (hStart + i); }).join('+') + ',2)');
+      sh.getRange(r, 2).setFormula(F_('=ROUND(' + c.idx.map(function (i) { return 'G' + (hStart + i); }).join('+') + ',2)'));
       sh.getRange(r, 3).setValue(Number(c.perCbm) || 0);
-      sh.getRange(r, 4).setFormula('=ROUND(B' + r + '*C' + r + ',2)');
+      sh.getRange(r, 4).setFormula(F_('=ROUND(B' + r + '*C' + r + ',2)'));
       sh.getRange(r, 5).setValue(Number(c.perSet) || 0);
       sh.getRange(r, 6).setValue(c.note || '');
-      sh.getRange(r, 7).setFormula('=D' + r + '+E' + r);
+      sh.getRange(r, 7).setFormula(F_('=D' + r + '+E' + r));
       r++;
     });
     cTot = r;
     sh.getRange(r, 1).setValue('TOTAL (C)');
-    sh.getRange(r, 7).setFormula('=SUM(G' + cStart + ':G' + (r - 1) + ')');
+    sh.getRange(r, 7).setFormula(F_('=SUM(G' + cStart + ':G' + (r - 1) + ')'));
     sh.getRange(r, 1, 1, 7).setBackground(LY).setFontWeight('bold');
     sh.getRange(cStart, 2, r - cStart + 1, 1).setNumberFormat('#,##0.000');
     sh.getRange(cStart, 3, r - cStart + 1, 5).setNumberFormat(money);
@@ -180,7 +191,7 @@ function buildCost_(d) {
 
   // Dòng tổng cuối
   sh.getRange(r, 1, 1, 6).merge().setValue('TOTAL USD TO COLLECT OPL = (B) − (C)');
-  sh.getRange(r, 7).setFormula(cTot ? '=E' + bSub + '-G' + cTot : '=E' + bSub).setNumberFormat(money);
+  sh.getRange(r, 7).setFormula(F_(cTot ? '=E' + bSub + '-G' + cTot : '=E' + bSub)).setNumberFormat(money);
   sh.getRange(r, 1, 1, 7).setBackground(DY).setFontColor(RED).setFontWeight('bold').setFontSize(12);
   border_(sh, r, 1, 1, 7);
 

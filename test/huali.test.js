@@ -68,3 +68,16 @@ r = C.calcConsol(rules, { route: 'HUALI', pol: 'HCM', mode: 'CFS-CY', c20: 1, fs
 assert.equal(r.C.find((c) => c.shipper === 'ANAN').total, 197.7);
 console.log('✓ bỏ tick dòng thu shipper → C giảm');
 console.log('OK HUALI – tất cả test đạt');
+
+// Bổ sung 10/12: 宝尊 (giản thể) → XINWEI, 百年和 → BACH NIEN HOA, lô HPH 2578
+{
+  const ok2 = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  ok2(C.matchShipper(rules, 'HUALI', '宝尊') === 'XINWEI', '宝尊');
+  ok2(C.matchShipper(rules, 'HUALI', '寶尊 PO 1') === 'XINWEI', '寶尊');
+  ok2(C.matchShipper(rules, 'HUALI', '百年和') === 'BACH NIEN HOA', '百年和');
+  const r = C.calcConsol(rules, { route: 'HUALI', pol: 'HPH', mode: 'CFS-CY', c20: 0, c40: 1, fsc: 10, rate: 26160,
+    hbls: [{ hbl: 'A', shipper: 'XINWEI', cbm: 55.29, kgs: 7920.28 }, { hbl: 'B', shipper: 'BACH NIEN HOA', cbm: 4.9, kgs: 461.42 }],
+    manual: { 'L:OCEAN FREIGHT:40': 1250 } });
+  ok2(Math.abs(r.net - 2160.95) < 0.001 && !r.need.length, 'HPH 2578 net ' + r.net + ' need ' + JSON.stringify(r.need));
+  console.log('OK bổ sung 2578: NET', r.net);
+}

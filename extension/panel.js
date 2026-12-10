@@ -425,6 +425,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     if (!r.ok) return msg('❌ ' + r.error);
     ksheet = r;
     const diff = Math.abs((Number(r.net) || 0) - kres.net);
+    if (!Number.isFinite(Number(r.net)) || r.net === '') return msg(`❌ Sheet ${name} bị lỗi công thức (NET = ${r.net}). Hãy dán Code.gs mới + tạo phiên bản triển khai mới rồi tạo lại sheet (chọn Ghi đè).`);
     msg(diff < 0.01 ? `✅ Đã tạo ${name}. NET trên sheet khớp: USD ${fmt(r.net)}` : `⚠️ Đã tạo ${name} nhưng NET trên sheet (${fmt(r.net)}) khác extension (${fmt(kres.net)}) – kiểm tra lại trước khi nhập FMS`);
     if (diff >= 0.01) ksheet = null;
     renderConsol();
