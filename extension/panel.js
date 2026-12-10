@@ -296,7 +296,7 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
   $('mcalc').onclick = mcalc;
 
   // =================== 📦 LÔ GOM HÀNG ===================
-  let ksplit = 'auto';
+  let ksplit = 'auto', kinfo = {};
   let kres = null, khbls = [], kmanual = {}, koff = {}, kfob = {}, ksheet = null, krun = null;
   const resetEdits = () => { kmanual = {}; koff = {}; kfob = {}; };
   const setTab = (k) => {
@@ -331,13 +331,19 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
       <td><select data-h="${i}" style="width:150px"><option value="">— chọn —</option>${opts.map((o) => `<option value="${o.id}" ${o.id === h.shipper ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select></td>
       <td>${termOf(h.shipper)}</td><td>${h.pkgs}</td><td>${fmt(h.kgs)}</td>
       <td><input data-c="${i}" value="${h.cbm}" style="width:62px"></td></tr>`).join('');
-    $('k_hbl').innerHTML = khbls.length ? `<h4>A. HBL LIST (${khbls.length} HBL)</h4><table><tr><th>HBL</th><th>Remark</th><th>Shipper</th><th>Term</th><th>Kiện</th><th>KGS</th><th>CBM</th></tr>${rows}</table>` : '';
+    const inf = [['mbl', 'MBL'], ['vessel', 'Tàu'], ['voyage', 'Chuyến'], ['etd', 'ETD'], ['carrier', 'Hãng tàu'], ['cntrNo', 'Số cont']];
+    const infHtml = khbls.length ? `<h4>THÔNG TIN LÔ <span class="small">(đọc từ FMS – sửa được)</span></h4><div class="grid">${inf.map(([k, t]) =>
+      `<div><label>${t}</label><input data-inf="${k}" value="${esc(kinfo[k] || '')}" ${kinfo[k] ? '' : 'placeholder="không thấy – nhập tay"'}></div>`).join('')}</div>` : '';
+    $('k_hbl').innerHTML = infHtml + (khbls.length ? `<h4>A. HBL LIST (${khbls.length} HBL)</h4><table><tr><th>HBL</th><th>Remark</th><th>Shipper</th><th>Term</th><th>Kiện</th><th>KGS</th><th>CBM</th></tr>${rows}</table>` : '');
+    root.querySelectorAll('[data-inf]').forEach((el) => el.onchange = () => { kinfo[el.dataset.inf] = el.value.trim(); ksheet = null; renderConsol(); });
     root.querySelectorAll('[data-h]').forEach((el) => el.onchange = () => { khbls[+el.dataset.h].shipper = el.value; kres = null; renderHbl(); renderConsol(); });
     root.querySelectorAll('[data-c]').forEach((el) => el.onchange = () => { khbls[+el.dataset.c].cbm = E.num(el.value) || 0; kres = null; renderConsol(); });
   }
   function onHbl(m) {
     if (!m.ok) return msg('❌ ' + m.error);
     $('k_job').value = m.job || $('k_job').value;
+    kinfo = m.info || {};
+    if (kinfo.c20 + kinfo.c40 > 0) { $('k_c20').value = kinfo.c20; $('k_c40').value = kinfo.c40; }
     khbls = m.rows.map((r) => ({ ...r, shipper: K.matchShipper(rules, $('k_route').value, r.remark) }));
     const miss = khbls.filter((h) => !h.shipper).length;
     msg(`📥 Đọc ${khbls.length} HBL của ${m.job || 'job'}` + (miss ? ` – ${miss} HBL chưa nhận ra shipper, hãy chọn tay (ô đỏ)` : ' – đã nhận ra đủ shipper'));
@@ -419,7 +425,10 @@ h4{margin:10px 0 2px;color:#bf1f1f;font-size:12px}
     const data = {
       sheetUrl: link, name, overwrite,
       title: `COST TO OPL — ${job} | ${isLcl ? 'LCL CFS-CFS ' + kres.totCBM + ' CBM' : 'CFS-CY CONSOL ' + cont} | ${polName}${pod ? ' → ' + pod : ''}`,
-      info: [['JOB', job, 'CONTAINER', cont], ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', 'HBL', khbls.length]],
+      info: [['JOB', job, 'CONTAINER', cont], ['MBL', kinfo.mbl || '', 'CARRIER', kinfo.carrier || ''],
+        ['VESSEL / VOY', [kinfo.vessel, kinfo.voyage].filter(Boolean).join(' / '), 'ETD', kinfo.etd || ''],
+        ['CONTAINER NO', kinfo.cntrNo || '', 'HBL', khbls.length],
+        ['TOTAL CBM', kres.totCBM, 'TOTAL KGS', kres.totKGS], ['FSC', ($('k_fsc').value || 0) + '%', '', '']],
       hbls: khbls.map((h) => ({ hbl: h.hbl, shipper: h.shipper, term: termOf(h.shipper), pkgs: h.pkgs, kgs: h.kgs, cbm: h.cbm })),
       B: kres.B.filter((l) => !l.off).map((l, _, arr) => ({ key: l.key, label: l.label, price: l.price, qty: l.qty, qtyF: l.qtyF, unit: l.unit, lo: l.lo, hi: l.hi, note: l.note, pct: l.pct,
         pctOfKeys: l.pctOfKeys && l.pctOfKeys.filter((k) => arr.some((x) => x.key === k)) })),

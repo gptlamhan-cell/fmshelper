@@ -590,6 +590,45 @@
   }
 
   // ĐỌC DANH SÁCH HBL ở cuối trang job (chỉ đọc lưới trên màn hình, không gọi API)
+  // Đọc thông tin job (MBL, tàu/chuyến, ETD, hãng tàu, số cont) từ các ô ExtJS – không cần cuộn trang
+  const CARRIER_BY_PREFIX = { SITG: 'SITC', SITC: 'SITC', EGLV: 'EVERGREEN (EMC)', COSU: 'COSCO', ONEY: 'ONE', OOLU: 'OOCL', KMTC: 'KMTC',
+    YMLU: 'YANG MING', YMJA: 'YANG MING', MEDU: 'MSC', MAEU: 'MAERSK', HDMU: 'HMM', WHLC: 'WAN HAI', CMDU: 'CMA CGM', HLCU: 'HAPAG-LLOYD',
+    TSLU: 'TS LINES', IAAU: 'IAL', SNKO: 'SINOKOR', HASL: 'HEUNG-A', ZIMU: 'ZIM', PCIU: 'PIL', GOSU: 'GOLD STAR', CKLU: 'CK LINE' };
+  function readJobInfo(prefer) {
+    const pick = (w) => {
+      const out = {};
+      const fs = w.Ext.ComponentQuery.query('field').filter((f) => f.fieldLabel);
+      const val = (f) => { let v = f.getRawValue ? f.getRawValue() : f.getValue(); if (v instanceof Date) v = w.Ext.Date.format(v, 'Y-m-d'); return String(v == null ? '' : v).trim(); };
+      // ô của job thường bị khoá (readOnly, nền xám) → ưu tiên trước ô tìm kiếm ở màn hình Profits
+      fs.sort((a, b) => (b.readOnly ? 1 : 0) - (a.readOnly ? 1 : 0) || (b.isVisible(true) ? 1 : 0) - (a.isVisible(true) ? 1 : 0));
+      const get = (re) => { const f = fs.find((x) => re.test(String(x.fieldLabel).replace(/<[^>]+>/g, '').trim()) && val(x)); return f ? val(f) : ''; };
+      out.mbl = get(/^M\.?B\/?L\s*(Code|No)/i) || get(/^MBL/i);
+      out.vessel = get(/^(Mother\s*)?Vessel/i) || get(/^Feeder/i);
+      out.voyage = get(/^Voy/i);
+      out.etd = get(/^ETD/i);
+      out.carrier = get(/^(Carrier|Shipping\s*Line|Ship\s*Line|Liner|Shipping\s*Company)/i);
+      out.cntrNo = get(/^(Container|Cntr|CTNR)\s*No/i);
+      // bảng container (nếu có): số cont + loại cont
+      const cg = w.Ext.ComponentQuery.query('gridpanel').find((g) => (g.getColumns ? g.getColumns() : []).some((c) => /^(Container|Cntr|CTNR)\s*No/i.test(String(c.text || '').trim())));
+      if (cg) {
+        const col = (re) => { const c = cg.getColumns().find((c) => re.test(String(c.text || '').trim())); return c && c.dataIndex; };
+        const dn = col(/^(Container|Cntr|CTNR)\s*No/i), dt = col(/^(Type|Size|Cntr\s*Type|Container\s*Type)/i);
+        const nos = [], types = [];
+        cg.getStore().each((r) => { const n = dn ? String(r.get(dn) || '').trim() : ''; if (n) nos.push(n); if (dt) types.push(String(r.get(dt) || '')); });
+        if (nos.length) out.cntrNo = nos.join(', ');
+        if (types.length) { out.c20 = types.filter((t) => /^\s*20/.test(t)).length; out.c40 = types.filter((t) => /^\s*40|^\s*45/.test(t)).length; }
+      }
+      if (!out.carrier && out.mbl) out.carrier = CARRIER_BY_PREFIX[out.mbl.slice(0, 4).toUpperCase()] || '';
+      return out;
+    };
+    const wins = [prefer, ...allWins()].filter((w, i, a) => w && a.indexOf(w) === i);
+    let best = {};
+    for (const w of wins) {
+      try { if (!w.Ext) continue; const o = pick(w); if (o.mbl) return o; if (!best.vessel && o.vessel) best = o; } catch (_) {}
+    }
+    return best;
+  }
+
   function readHbl() {
     for (const w of allWins()) {
       try {
@@ -608,7 +647,9 @@
           rows.push({ sub: v('sub'), hbl: v('hbl') || v('sub'), pkgs: Number(v('qty')) || 0, kgs: Number(v('gw')) || 0, cbm: Number(v('vol')) || 0, remark: String(v('rm') || '') });
         });
         const m = String(rows[0] && (rows[0].sub || rows[0].hbl) || '').match(/VN\d{2}[A-Z]\d{4}/i);
-        return { ok: true, job: m ? m[0].toUpperCase() : '', rows };
+        let info = {};
+        try { info = readJobInfo(w); } catch (_) {}
+        return { ok: true, job: m ? m[0].toUpperCase() : '', rows, info };
       } catch (_) {}
     }
     return { ok: false, error: 'Không thấy bảng HBL. Mở job, kéo xuống cuối trang cho hiện bảng HBL rồi thử lại.' };
