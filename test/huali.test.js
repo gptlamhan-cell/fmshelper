@@ -105,3 +105,16 @@ console.log('OK HUALI – tất cả test đạt');
   ok3(!r3.oplRun.split && !r3.oplRun.canSplit && r3.oplRun.lines.length === 1 && r3.oplRun.lines[0].code === '419', 'LCL gom 1 dòng');
   console.log('OK tách dòng OPL');
 }
+
+// Shipper mới 10/12: FOB không thu (VENUS, THUAN ICH, ARESA, BACH NIEN HOA), FCA YUECHANG, FOB thu XINXIANG
+{
+  const ok4 = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  const mm = (t) => C.matchShipper(rules, 'HUALI', t);
+  ok4(mm('加久') === 'THUAN ICH' && mm('加九') === 'THUAN ICH' && mm('永弘') === 'VENUS' && mm('百捷') === 'ARESA' && mm('裕昌') === 'YUECHANG' && mm('金岚') === 'XINXIANG' && mm('金嵐') === 'XINXIANG', 'alias mới');
+  const r = C.calcConsol(rules, { route: 'HUALI', pol: 'HPH', mode: 'CFS-CY', c20: 0, c40: 1, fsc: 10, rate: 26160, manual: { 'L:OCEAN FREIGHT:40': 1250 },
+    hbls: ['VENUS', 'THUAN ICH', 'ARESA', 'BACH NIEN HOA', 'YUECHANG', 'XINXIANG'].map((s, i) => ({ hbl: 'H' + i, shipper: s, cbm: 2, kgs: 100 })) });
+  ok4(!r.need.length, 'need ' + r.need);
+  ok4(r.C.length === 1 && r.C[0].shipper === 'XINXIANG' && r.C[0].total === 150, 'C ' + JSON.stringify(r.C.map((c) => [c.shipper, c.total])));
+  ok4(r.fobRuns.length === 1 && r.fobRuns[0].customer.code === 'VN25267', 'fob run');
+  console.log('OK shipper mới: C XINXIANG 150, NET', r.net);
+}

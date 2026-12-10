@@ -13,7 +13,7 @@
 
   // ---------- Nhận diện shipper từ HBL Remark ----------
   // Chữ Hán phồn thể → giản thể (để người nhập gõ kiểu nào cũng nhận ra)
-  const T2S_PAIRS = '樂乐寶宝亞亚興兴億亿華华來来鴻鸿業业東东發发達达國国廠厂貿贸際际運运輸输製制實实豐丰協协聯联進进錦锦龍龙鳳凤馬马灣湾臺台號号萬万與与為为廣广開开間间門门關关長长陳陈張张鄭郑劉刘楊杨黃黄吳吴葉叶蘇苏鄧邓謝谢羅罗韓韩嚴严鍾钟馮冯歐欧線线紡纺織织絲丝紙纸綠绿藍蓝紅红銀银鐵铁鋼钢鋁铝銅铜機机電电膠胶頭头體体藝艺術术書书學学園园圓圆環环寧宁靜静昇升時时會会車车貨货倉仓庫库記记設设計计創创麗丽寶宝儀仪產产務务員员衛卫視视質质資资讓让認认說说農农氣气價价覺觉當当廳厅總总濟济數数東东傑杰師师氣气';
+  const T2S_PAIRS = '樂乐寶宝亞亚興兴億亿華华來来鴻鸿業业東东發发達达國国廠厂貿贸際际運运輸输製制實实豐丰協协聯联進进錦锦龍龙鳳凤馬马灣湾臺台號号萬万與与為为廣广開开間间門门關关長长陳陈張张鄭郑劉刘楊杨黃黄吳吴葉叶蘇苏鄧邓謝谢羅罗韓韩嚴严鍾钟馮冯歐欧線线紡纺織织絲丝紙纸綠绿藍蓝紅红銀银鐵铁鋼钢鋁铝銅铜機机電电膠胶頭头體体藝艺術术書书學学園园圓圆環环寧宁靜静昇升時时會会車车貨货倉仓庫库記记設设計计創创麗丽寶宝儀仪產产務务員员衛卫視视質质資资讓让認认說说農农氣气價价覺觉當当廳厅總总濟济數数東东傑杰師师氣气嵐岚順顺雲云偉伟榮荣輝辉鵬鹏濤涛綸纶縫缝範范勝胜慶庆圖图濱滨島岛鑽钻鋒锋銳锐聖圣誠诚謙谦鎂镁鋅锌齊齐擁拥匯汇滙汇檢检測测試试驗验鞏巩彥彦濰潍廈厦愛爱戰战盧卢陸陆劍剑鐘钟頓顿聲声橋桥';
   const T2S = {};
   for (let i = 0; i + 1 < T2S_PAIRS.length; i += 2) T2S[T2S_PAIRS[i]] = T2S_PAIRS[i + 1];
   const norm = (s) => [...up(s)].map((c) => T2S[c] || c).join('').replace(/[\s.\-_,，;；、()（）/\\:：'"]/g, '');
@@ -145,6 +145,8 @@
       if (!k) { need.push('Shipper ' + g.shipper + ' chưa có trong KHACH'); continue; }
       const term = up(k.dieu_kien) || 'FOB';
       const rws = shipperRows(rules, route, g.shipper, g.cbm, mode);
+      const noCharge = /kh[oô]ng\s*thu|不收/i.test(String(k.ghi_chu || '') + ' ' + String(k.ten || ''));
+      if ((term === 'FOB' || term === 'CIF') && noCharge) continue; // FOB nhưng không thu shipper → không có (C)
       if (term === 'FOB' || term === 'CIF') {
         if (!rws.length) { need.push(`Shipper ${g.shipper} (${term}) chưa có biểu giá thu shipper (loại hàng CONSOL${mode === 'LCL' ? '/LCL' : ''})`); continue; }
         const sc = [...new Set(rws.flatMap((r) => scopes(r.loai_hang)))][0] || '';
