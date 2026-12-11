@@ -122,14 +122,15 @@
         basis, priceCur: up(r.tien_te_gia) || 'USD',
         price: null, qty: null, unit: r.unit || '', vat, note: r.ghi_chu || '', need: '',
       });
-      const perCont = basis === 'CONT' || (basis === 'NHAP' && /^(CONT|20|40)/.test(up(r.unit)));
+      const perCont = basis === 'CONT' || ((basis === 'NHAP' || basis === 'TUY_CHON') && /^(CONT|20|40)/.test(up(r.unit)));
       if (perCont) {
         // Tách theo loại cont: mỗi loại có số lượng > 0 thành 1 dòng, Unit = 20'DC / 40'HQ
         [['20', c20, p20], ['40', c40, p40]].forEach(([t, q, pp]) => {
           if (!q) return;
           const line = base();
           line.price = pp ?? p; line.qty = q; line.unit = t === '20' ? "20'DC" : "40'HQ";
-          if (basis === 'NHAP') line.need = line.price == null ? 'Nhập giá tay' : '';
+          if (basis === 'TUY_CHON') { line.optional = true; line.off = line.price == null; }
+          else if (basis === 'NHAP') line.need = line.price == null ? 'Nhập giá tay' : '';
           else if (line.price == null) line.need = 'Thiếu giá ' + line.unit + ' trong biểu giá';
           if (code === '???') line.need = 'Thiếu mã phí FMS (ma_phi) trong Sheet';
           lines.push(line);
@@ -149,7 +150,10 @@
       } else if (basis === 'NHAP') { line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT'; line.need = p == null ? 'Nhập giá tay' : ''; }
       else if (basis === 'TUY_CHON') {
         // Dòng tuỳ chọn (vd TRUCKING 1/2/3, khai hải quan khi cần): trống giá = bỏ tick, không chặn chạy
-        line.price = p; line.qty = 1; if (!line.unit) line.unit = 'SHIPMENT';
+        // Số lượng theo cột unit: CBM → số CBM, RT → số RT, SET → số bộ, còn lại 1
+        const u = up(r.unit);
+        line.price = p; line.qty = u === 'CBM' ? round2(cbm) : u === 'RT' ? round2(rt) : u === 'SET' ? sets : 1;
+        if (!line.unit) line.unit = 'SHIPMENT';
         line.optional = true; line.off = p == null;
         if (code === '???') line.need = 'Thiếu mã phí FMS (ma_phi) trong Sheet';
         lines.push(line); continue;
