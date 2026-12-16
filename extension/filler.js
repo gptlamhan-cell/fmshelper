@@ -59,6 +59,22 @@
   }
 
   // Mở bảng tra, chờ dữ liệu tải xong, double-click dòng khớp. Đồng thời ghi nhớ danh sách phí.
+  // Fee Object: FMS hiện tên rút gọn (vd "GCF/CONG TY CỔ PHẦN THỰC PHẨM G.C") – không chứa mã VN25343 hay từ khoá.
+  // Khi đã chọn đúng bản ghi (khớp mã trong bảng tra) thì nhớ lại chữ hiển thị để các bước kiểm tra sau nhận ra.
+  const objRaw = {};
+  function objOk(cust, raw) {
+    const v = String(raw || '').toUpperCase().trim(); if (!v) return false;
+    const code = String(cust.code || '').toUpperCase(), kw = String(cust.keyword || '').toUpperCase();
+    return (code && v.includes(code)) || (kw && v.includes(kw)) || (objRaw[code] && v === objRaw[code]);
+  }
+  async function pickObjGrid(w, f, cust) {
+    const code = String(cust.code).toUpperCase(), kw = String(cust.keyword || '').toUpperCase();
+    const rec = await pickFromGrid(w, f, (r) => JSON.stringify(r.data).toUpperCase().includes(code));
+    if (!rec) return false;
+    // chờ ô nhận bản ghi: có giá trị và chữ hiển thị đã khác chữ mình gõ để tra
+    if (await until(() => f.getValue() && rawOf(f) && rawOf(f).toUpperCase() !== kw, 2500)) objRaw[code] = rawOf(f).toUpperCase().trim();
+    return true;
+  }
   async function pickFromGrid(w, f, match, cacheFees) {
     if (!f || !f.openGrid) return false;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -80,7 +96,7 @@
       await sleep(30);
       const view = hit.g.getView(); const tr = view.getNode(rec); const td = tr && tr.querySelector('td');
       hit.g.fireEvent('celldblclick', view, td, 0, rec, tr, hit.idx);
-      return true;
+      return rec;
     }
     return false;
   }
@@ -166,11 +182,11 @@
 
   async function ensureFeeObject(w, cust) {
     const f = field(w, 'fee_object_id');
-    const ok = () => { const v = rawOf(f).toUpperCase(); return v && (v.includes(String(cust.code).toUpperCase()) || v.includes(String(cust.keyword).toUpperCase())); };
+    const ok = () => objOk(cust, rawOf(f));
     if (ok()) return true;
     if (f.setRawValue) f.setRawValue(cust.keyword);
     const code = String(cust.code).toUpperCase();
-    await pickFromGrid(w, f, (r) => JSON.stringify(r.data).toUpperCase().includes(code));
+    await pickObjGrid(w, f, cust);
     return !!(await until(ok, 2500));
   }
 
@@ -329,11 +345,11 @@
   }
   async function pickObj(w, f, cust) {
     const v = () => rawOf(f).toUpperCase();
-    const ok = () => v() && (v().includes(String(cust.code).toUpperCase()) || v().includes(String(cust.keyword).toUpperCase()));
+    const ok = () => objOk(cust, v());
     if (ok()) return true;
     if (f.setRawValue) f.setRawValue(cust.keyword);
     const code = String(cust.code).toUpperCase();
-    await pickFromGrid(w, f, (r) => JSON.stringify(r.data).toUpperCase().includes(code));
+    await pickObjGrid(w, f, cust);
     return !!(await until(ok, 2500));
   }
   // Chép Fee Object/Fee Name từ ô đã chọn sang ô khác (không mở bảng tra); kiểm tra lại cả id lẫn chữ
@@ -436,7 +452,7 @@
   }
   // BƯỚC C – Fee Object CHUNG (góc trên) SAU CÙNG → FMS điền xuống tất cả các dòng
   async function applyTopObject(w, slots, cust) {
-    const okRow = (i) => { const v = rawOf(rf(w, i, 'fee_object_id')).toUpperCase(); return v && (v.includes(String(cust.code).toUpperCase()) || v.includes(String(cust.keyword).toUpperCase())); };
+    const okRow = (i) => objOk(cust, rawOf(rf(w, i, 'fee_object_id')));
     const used = slots.map((l, i) => (l ? i : -1)).filter((i) => i >= 0);
     const allOk = () => used.every(okRow);
     const top = fieldByName(w, 'fee_object_id');
@@ -508,7 +524,7 @@
     slots.forEach((l, i) => {
       if (!l) { if (!isBlankRow(w, i)) errs.push(`dòng ${i + 1} thừa (template) chưa xoá sạch: ${rawOf(rf(w, i, 'fee_type_id')) || 'còn giá'}`); return; }
       const fo = rawOf(rf(w, i, 'fee_object_id')).toUpperCase();
-      if (!fo.includes(String(cust.code).toUpperCase()) && !fo.includes(String(cust.keyword).toUpperCase())) errs.push(`dòng ${i + 1}: Fee Object "${fo}"`);
+      if (!objOk(cust, fo)) errs.push(`dòng ${i + 1}: Fee Object "${fo}"`);
       if (!rawOf(rf(w, i, 'fee_type_id')).startsWith(l.code)) errs.push(`dòng ${i + 1}: phí ${rawOf(rf(w, i, 'fee_type_id'))} ≠ ${l.code}`);
       if (!(num0(rf(w, i, 'unit_price')) > 0)) errs.push(`dòng ${i + 1}: chưa có Unit Price`);
       if (!(num0(rf(w, i, 'unit')) > 0)) errs.push(`dòng ${i + 1}: chưa có Qty`);

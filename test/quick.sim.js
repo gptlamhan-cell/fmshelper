@@ -4,13 +4,13 @@ const dom = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only'
 const w = dom.window; const saved = [];
 const TPL = [['006','THC',6,8],['282','CFS',282,10],['281','EBS',281,5],['532','LSS',532,3],['729','RATE RESTORATION',729,10],['862','EMERGENCY FUEL',862,10],['407','HANDLING CHARGE',407,30],['411','DOCUMENTATION FEE',411,35],['768','TELEX RELEASE FEE',768,20]];
 const FEES = [['282','CFS',282],['281','EBS',281],['532','LSS',532],['729','RATE RESTORATION',729],['862','EMERGENCY FUEL',862],['407','HANDLING CHARGE',407],['411','DOCUMENTATION FEE',411],['768','TELEX RELEASE FEE',768],['006','THC',6],['447','D/O CHARGE',447],['665','CLEANING FEE',665],['637','CONTAINER IMBALANCE CHARGE',637],['629','CUSTOMS FEE',629],['419','OCEAN FREIGHT',419]];
-const CUST = [['VN23019','SJS/SODEMA JOINT STOCK COMPANY',23019]];
+const CUST = process.env.GCF ? [['VN25343','GCF/CONG TY CO PHAN THUC PHAM G.C',25343]] : [['VN23019','SJS/SODEMA JOINT STOCK COMPANY',23019]];
 let openGrid = null;
 function mkField(name, kind) {
   const f = { name, rendered: true, v: '', raw: '', isVisible: () => true, getValue() { return this.v; }, getRawValue() { return this.raw; },
     setValue(v) { this.v = v; if (kind !== 'mt') this.raw = v == null ? '' : String(v); const m = /^\[sub_attributes\]\[(\d+)\](unit_price|unit|vat_tax_rate)$/.exec(name); if (m && typeof recalc === 'function') recalc(+m[1]); }, setRawValue(r) { this.raw = r; }, fireEvent() {}, suspendEvents() {}, resumeEvents() {} };
   if (kind === 'mt') {
-    const data = name === 'fee_group_id' ? [{ id: 20, label: 'VN20/LYY - CONSOL LCC' }] : name.endsWith('fee_type_id') ? FEES.map(([no, n, id]) => ({ no, id, label: no + '/' + n })) : CUST.map(([c, n, id]) => ({ code: c, id, label: c + '/' + n }));
+    const data = name === 'fee_group_id' ? [{ id: 20, label: 'VN20/LYY - CONSOL LCC' }] : name.endsWith('fee_type_id') ? FEES.map(([no, n, id]) => ({ no, id, label: no + '/' + n })) : CUST.map(([c, n, id]) => ({ code: c, id, label: process.env.GCF ? n : c + '/' + n }));
     f.openGrid = () => { openGrid = { field: f, data }; };
   }
   return f;
@@ -68,7 +68,7 @@ const lines = [
   { code: '629', price: 1000000, qty: 1, unit: 'SET', vat: 8, mode: 'VND' },
   { code: '282', price: 11.35, qty: 2.645, unit: 'CBM', vat: 8, mode: 'CVT' },  // giá & CBM lẻ
   ...Array.from({ length: 9 }, (_, k) => ({ code: '629', price: 100000 * (k + 1), qty: 1, unit: 'SET', vat: 8, mode: 'VND' }))]; // tổng 16 dòng → 2 đợt
-w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, template: 'VN20/LYY', customer: { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
+w.postMessage({ src: 'srfms-panel', cmd: 'run', payload: { quick: true, template: 'VN20/LYY', customer: process.env.GCF ? { code: 'VN25343', keyword: 'GC FOOD', currency: 'VND', accType: 'Freight Invoice', name: 'GC FOOD' } : { code: 'VN23019', keyword: 'SODEMA', currency: 'VND', accType: 'Freight Invoice', name: 'SODEMA' }, rate: 25990, lines } }, '*');
 const t0 = Date.now();
 (function wait() {
   const end = msgs.find((m) => m.type === 'done' || m.type === 'error');
